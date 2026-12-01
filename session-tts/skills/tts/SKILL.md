@@ -5,7 +5,7 @@ disable-model-invocation: true
 
 # TTS toggle ($ARGUMENTS)
 
-The session-tts plugin reads Claude responses aloud via `Stop`, `StopFailure`, and `Notification` hooks. For a new session, `SessionStart` uses `SESSION_TTS_ENABLED` to set the initial state and assigns a voice if TTS starts ON. The session retains its ON or OFF state across resume, compact, and clear. Use this skill to silence the current session, re-enable it, or check its status.
+The session-tts plugin reads Claude responses aloud via `Stop`, `StopFailure`, and `Notification` hooks. `SESSION_TTS_ENABLED` sets the initial state. The ON or OFF state persists across resume, compact, and clear, even when `/clear` creates a new session ID. Use this skill to silence the current session, re-enable it, or check its status.
 
 The voice assigned to this session is decided once — at SessionStart, or on the first `tts on` for a session that started with `SESSION_TTS_ENABLED=0` — and stays the same after later `tts off`/`tts on`; only playback is gated.
 

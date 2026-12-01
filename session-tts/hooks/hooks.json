@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/session-on.sh\""
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}/scripts/session-on.sh\""
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/session-end.sh\""
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}/scripts/session-end.sh\""
           }
         ]
       }

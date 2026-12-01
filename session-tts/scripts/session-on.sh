@@ -4,7 +4,8 @@
 # Three responsibilities:
 #   1. Set the initial state from SESSION_TTS_ENABLED. A session that
 #      starts silenced (0/false/no) gets no voice until /session-tts:tts on.
-#      Later SessionStart events use the recorded session state.
+#      Later SessionStart events use the recorded state, including
+#      state copied to the new session ID after /clear.
 #   2. Assign a voice to this session (rotating through the configured
 #      voices, see ensure_speaker). The assignment lives at
 #      sessions/$session_id/speaker; once written it is kept across re-fires
@@ -17,13 +18,32 @@ set -e
 # shellcheck source=lib/voice-context.sh
 . "${CLAUDE_PLUGIN_ROOT}/scripts/lib/voice-context.sh"
 
-session_id=$(jq -r '.session_id // empty')
+input=$(cat)
+session_id=$(printf '%s' "$input" | jq -r '.session_id // empty')
 if [ -z "$session_id" ]; then
   exit 0
 fi
 
 data_dir="$HOME/.claude/session-tts"
 session_dir="$data_dir/sessions/$session_id"
+source=$(printf '%s' "$input" | jq -r '.source // empty')
+
+# Both hook commands use exec, so PPID is shared across /clear.
+clear_handoff="$data_dir/clear-$PPID"
+if [ -f "$clear_handoff" ]; then
+  previous_session_id=$(cat "$clear_handoff")
+  rm -f "$clear_handoff"
+  if [ "$source" = "clear" ] && [ "$previous_session_id" != "$session_id" ] &&
+     [ ! -e "$session_dir/speaker" ] && [ ! -e "$session_dir/silenced" ]; then
+    previous_session_dir="$data_dir/sessions/$previous_session_id"
+    mkdir -p "$session_dir"
+    for state in silenced pan speaker; do
+      if [ -f "$previous_session_dir/$state" ]; then
+        cp "$previous_session_dir/$state" "$session_dir/$state"
+      fi
+    done
+  fi
+fi
 
 # Silenced sessions skip initialization and narration context.
 if [ -e "$session_dir/silenced" ]; then

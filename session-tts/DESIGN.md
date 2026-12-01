@@ -180,6 +180,7 @@ State is keyed by user, not by repo, so all sessions share the engine
 ├── setup.log                     # SessionStart background bootstrap log
 ├── index                         # voice rotation cursor (0..len(VOICE_IDS)-1)
 ├── volume                        # user-wide afplay --volume coefficient (0.0..1.0); absent or invalid → default 0.8
+├── clear-<claude_pid>            # old session ID awaiting the matching /clear start
 └── sessions/
     └── <session_id>/             # per-session directory (all state colocated)
         ├── speaker               # assigned speaker_id (style_id)
@@ -205,7 +206,7 @@ Invariants:
 - A session is silenced **iff** `sessions/<sid>/silenced` exists. The
   speaker and silenced files are independent, so toggling silence does
   not change voice.
-- When `SESSION_TTS_ENABLED=0`, the session starts with `silenced`
+- When a new session uses `SESSION_TTS_ENABLED=0`, it starts with `silenced`
   present and no `speaker`. `/session-tts:tts on` assigns the voice and
   removes `silenced` to perform late activation.
 - `sessions/<sid>/playback` reflects the most-recently-launched
@@ -257,8 +258,8 @@ Why a separate `index` cursor instead of, say, hashing the session id?
 Predictability: if you open five sessions back-to-back, you get all
 five different voices in order. With a hash you might collide.
 
-Only sessions that become active take a slot. On the first `SessionStart`
-for a session without `speaker` or `silenced`, `session-on.sh` applies
+Only sessions that become active take a slot. After checking for a
+`/clear` handoff, if the session has neither `speaker` nor `silenced`, `session-on.sh` applies
 `SESSION_TTS_ENABLED` before calling `ensure_speaker`. A session that
 starts silenced creates `silenced` and exits without a voice. It gets a
 voice from `ensure_speaker` when activated via `/session-tts:tts on`.
@@ -267,6 +268,20 @@ On `resume`, `compact`, or `clear`, a silenced session exits before
 voice assignment. For an active session, `ensure_speaker` keeps the
 valid id and `newly_assigned` skips the "TTSを開始します。" announcement.
 The hook injects the narration context again.
+
+`/clear` can start a conversation with a new session ID. Both hook
+commands use `exec`, so their parent PID identifies the same Claude Code
+process across the two events. `SessionEnd` records the old ID for that
+PID. `SessionStart` removes the record and, for source `clear`, copies
+`silenced`, `pan`, and `speaker` into the new session before applying the
+initial default. The old session retains its state if resumed later.
+
+```mermaid
+flowchart LR
+    End["SessionEnd (clear, old ID)"] --> Record["Record old ID under Claude Code PID"]
+    Record --> Start["SessionStart (clear, new ID)"]
+    Start --> Restore["Consume record and copy TTS state"]
+```
 
 `resolve_speaker` also calls `ensure_speaker` for an active session, so
 a speaker file holding an id outside the table (an AivisSpeech style id
@@ -714,10 +729,11 @@ the hook adapters.
   Both are self-correcting on the next utterance from that session
   (`killpg` no-ops, temp files are unlinked after `afplay` per
   chunk). Other sessions are unaffected.
-- **Hook re-entrancy.** `SessionStart` may fire many times for the
-  same session (clear/compact). `ensure_speaker` keeps a valid
-  existing voice and `ensure_pan` a valid existing position; the engine bootstrap is idempotent and serialized by
-  `setup.lock`.
+- **Hook re-entrancy.** `SessionStart` may fire many times with the same
+  ID on resume and compact. The `/clear` handoff preserves state when the
+  ID changes. `ensure_speaker` keeps a valid voice and `ensure_pan` keeps
+  a valid position. The engine bootstrap is idempotent and serialized
+  by `setup.lock`.
 
 ## 13. External dependencies
 

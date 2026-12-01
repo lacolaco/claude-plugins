@@ -11,6 +11,7 @@ import pytest
 
 _PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 _SESSION_ON = _PLUGIN_ROOT / "scripts" / "session-on.sh"
+_SESSION_END = _PLUGIN_ROOT / "scripts" / "session-end.sh"
 _TTS_SH = _PLUGIN_ROOT / "skills" / "tts" / "tts.sh"
 _SAY_SH = _PLUGIN_ROOT / "skills" / "say" / "say.sh"
 
@@ -65,6 +66,15 @@ def _session_start(
     return r.stdout
 
 
+def _session_end(env: dict[str, str], sid: str, reason: str) -> None:
+    r = subprocess.run(
+        ["bash", str(_SESSION_END)],
+        input=json.dumps({"session_id": sid, "reason": reason}),
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert r.returncode == 0, r.stderr
+
+
 def _tts(env: dict[str, str], sid: str, action: str) -> subprocess.CompletedProcess[str]:
     e = dict(env)
     e["CLAUDE_CODE_SESSION_ID"] = sid
@@ -108,7 +118,7 @@ def test_unset_default_starts_enabled(env: dict[str, str]) -> None:
     assert _speaker(env, "a") == _ROTATION[0]
 
 
-@pytest.mark.parametrize("source", ["compact", "resume", "clear"])
+@pytest.mark.parametrize("source", ["compact", "resume"])
 def test_refire_keeps_late_activation(env: dict[str, str], source: str) -> None:
     env["SESSION_TTS_ENABLED"] = "0"
     _session_start(env, "late")
@@ -133,6 +143,40 @@ def test_compact_keeps_explicit_silence(env: dict[str, str]) -> None:
     assert _session_start(env, "a", source="compact") == ""
     assert _tts(env, "a", "status").stdout.strip() == "Claude TTS (this session): OFF"
     assert _speaker(env, "a") == _ROTATION[0]
+
+
+@pytest.mark.parametrize(("default", "action"), [("0", "on"), ("1", "off")])
+def test_clear_carries_state_to_new_session(env: dict[str, str], default: str, action: str) -> None:
+    env["SESSION_TTS_ENABLED"] = default
+    _session_start(env, "before")
+    r = _tts(env, "before", action)
+    assert r.returncode == 0, r.stderr
+    pan = _pan(env, "before")
+    assert pan is not None
+
+    _session_end(env, "before", reason="clear")
+    context = _session_start(env, "after", source="clear")
+
+    assert _speaker(env, "after") == _speaker(env, "before") == _ROTATION[0]
+    assert _pan(env, "after") == pan
+    assert _tts(env, "after", "status").stdout.strip() == f"Claude TTS (this session): {action.upper()}"
+    if action == "on":
+        assert "TTS is enabled for this session" in context
+    else:
+        assert context == ""
+
+    # With no new clear handoff, a different session uses the default.
+    _session_start(env, "orphan", source="clear")
+    assert _speaker(env, "orphan") == (_ROTATION[1] if default == "1" else None)
+
+
+def test_clear_carries_silence_without_assigning_a_voice(env: dict[str, str]) -> None:
+    _session_start(env, "before", enabled="0")
+    _session_end(env, "before", reason="clear")
+
+    assert _session_start(env, "after", enabled="1", source="clear") == ""
+    assert _tts(env, "after", "status").stdout.strip() == "Claude TTS (this session): OFF"
+    assert _speaker(env, "after") is None
 
 
 def test_late_activation_assigns_voice(env: dict[str, str]) -> None:
