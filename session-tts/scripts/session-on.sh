@@ -2,16 +2,13 @@
 # SessionStart hook handler.
 #
 # Three responsibilities:
-#   1. Gate on SESSION_TTS_ENABLED. When disabled (0/false/no), the session
-#      starts silenced (sessions/$session_id/silenced created) without a
-#      voice, and no context, engine, or announcement is produced. Disabled
-#      sessions do not consume a rotation slot; /session-tts:tts on assigns
-#      the voice on late activation.
+#   1. Set the initial state from SESSION_TTS_ENABLED. A session that
+#      starts silenced (0/false/no) gets no voice until /session-tts:tts on.
+#      Later SessionStart events use the recorded session state.
 #   2. Assign a voice to this session (rotating through the configured
 #      voices, see ensure_speaker). The assignment lives at
 #      sessions/$session_id/speaker; once written it is kept across re-fires
-#      (clear/compact) so the voice stays stable for the lifetime of the
-#      session.
+#      (resume/compact/clear) so the voice stays stable for the session.
 #   3. Make sure the local TTS engine is installed and running. Idempotent —
 #      typical re-runs do nothing.
 
@@ -28,15 +25,21 @@ fi
 data_dir="$HOME/.claude/session-tts"
 session_dir="$data_dir/sessions/$session_id"
 
-mkdir -p "$session_dir"
+# Silenced sessions skip initialization and narration context.
+if [ -e "$session_dir/silenced" ]; then
+  exit 0
+fi
 
-# --- SESSION_TTS_ENABLED gate ---
-case "${SESSION_TTS_ENABLED:-1}" in
-  0|false|no)
-    touch "$session_dir/silenced"
-    exit 0
-    ;;
-esac
+# Apply the default only while the session has no recorded state.
+if [ ! -e "$session_dir/speaker" ]; then
+  case "${SESSION_TTS_ENABLED:-1}" in
+    0|false|no)
+      mkdir -p "$session_dir"
+      touch "$session_dir/silenced"
+      exit 0
+      ;;
+  esac
+fi
 
 # --- pick a voice for this session (only if it has no current voice) ---
 newly_assigned=0

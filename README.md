@@ -7,7 +7,7 @@ Claude Code plugins by lacolaco.
 | Plugin | Description |
 |--------|-------------|
 | [protect-main-branch](./protect-main-branch) | Prevent git operations that would modify the main branch (configurable) |
-| [session-tts](./session-tts) | Read Claude Code responses aloud locally with a different Japanese voice and stereo position per session. Instructs Claude to deliver mid-turn progress narration via a synchronous Bash call into the say adapter. Permission prompts include the workspace name. ON by default; controllable via `SESSION_TTS_ENABLED` env var; playback volume is adjustable via `/session-tts:volume`. Engine and voices (VOICEVOX) are managed automatically (Apple Silicon) |
+| [session-tts](./session-tts) | Read Claude Code responses aloud locally with a different Japanese voice and stereo position per session. Instructs Claude to deliver mid-turn progress narration via a synchronous Bash call into the say adapter. Permission prompts include the workspace name. TTS starts ON by default. Set the initial state via `SESSION_TTS_ENABLED`; playback volume is adjustable via `/session-tts:volume`. Engine and voices (VOICEVOX) are managed automatically (Apple Silicon) |
 
 ## protect-main-branch
 
@@ -91,7 +91,7 @@ Reads Claude Code's responses aloud on your local machine. Each Claude Code sess
 
 The plugin subscribes to six hook events:
 
-- **`SessionStart`** — assigns this session the next voice in the rotation (the assignment is stored at `~/.claude/session-tts/sessions/$session_id/speaker` and stays stable across `clear`/`compact` re-fires) and a random stereo position (stored next to it as `pan`, also kept for the whole session). When `SESSION_TTS_ENABLED=0`, the session starts silenced without a voice (no context injection, no engine bootstrap, no announcement) and does not consume a rotation slot, so disabled sessions such as workers or `claude -p` runs do not make active sessions share a voice. It also kicks off a background engine bootstrap that is idempotent: typical re-runs do nothing.
+- **`SessionStart`** — assigns this session the next voice in the rotation (the assignment is stored at `~/.claude/session-tts/sessions/$session_id/speaker` and stays stable across resume, compact, and clear) and a random stereo position (stored next to it as `pan`, also kept for the whole session). When a new session starts with `SESSION_TTS_ENABLED=0`, it starts silenced without a voice (no context injection, no engine bootstrap, no announcement) and does not consume a rotation slot, so disabled sessions such as workers or `claude -p` runs do not make active sessions share a voice. Later events preserve the session state. For an active session, the hook injects the narration context and starts the idempotent engine bootstrap in the background.
 - **`SessionEnd`** — fires when this session terminates (`/clear`, `/compact`, logout, etc.). SIGTERMs any in-flight playback for this session via the per-session pidfile (`sessions/$session_id/playback`) so audio doesn't outlive the session that started it. The session directory and its contents are intentionally left in place so the same session_id keeps its voice across `/clear`.
 - **`Stop`** — fires when Claude finishes a normal response; speaks `last_assistant_message`
 - **`StopFailure`** — fires when the turn ends due to an API error; speaks `last_assistant_message`
@@ -220,7 +220,7 @@ All configuration is done via environment variables in Claude Code's `settings.j
 
 | Variable | Values | Default | Description |
 |----------|--------|---------|-------------|
-| `SESSION_TTS_ENABLED` | `1`/`true`/`yes` or `0`/`false`/`no` | `1` | Controls whether TTS activates on session start. When disabled, the session starts silenced without a voice. `/session-tts:tts on` performs late activation and assigns the voice then. |
+| `SESSION_TTS_ENABLED` | `1`/`true`/`yes` or `0`/`false`/`no` | `1` | Sets the initial TTS state for a new session. When disabled, the session starts silenced without a voice. `/session-tts:tts on` performs late activation and assigns the voice then. |
 | `SESSION_TTS_VOLUME` | Decimal in `[0.0, 1.0]` | `0.8` | Default `afplay --volume` coefficient. Used when the volume file does not exist. `/session-tts:volume` writes to the file and takes priority. |
 | `SESSION_TTS_ENGINE_URL` | URL | `http://127.0.0.1:50121` | TTS engine HTTP endpoint. For advanced use only (custom engine port or remote engine). The bootstrap probes this URL and starts the plugin's engine on its host and port when nothing answers. |
 
@@ -228,7 +228,7 @@ All configuration is done via environment variables in Claude Code's `settings.j
 
 Each configurable aspect has a clear override hierarchy (highest priority first):
 
-- **Activation**: runtime `/session-tts:tts off|on` > `SESSION_TTS_ENABLED` env var > default ON
+- **Activation**: The session state persists across resume, compact, and clear. A new session uses `SESSION_TTS_ENABLED`, which defaults to ON.
 - **Volume**: volume file (`/session-tts:volume`) > `SESSION_TTS_VOLUME` env var > hardcoded `0.8`
 - **Engine URL**: `SESSION_TTS_ENGINE_URL` env var > hardcoded `http://127.0.0.1:50121`
 
