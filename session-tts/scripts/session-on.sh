@@ -2,16 +2,14 @@
 # SessionStart hook handler.
 #
 # Three responsibilities:
-#   1. Gate on SESSION_TTS_ENABLED. When disabled (0/false/no), the session
-#      starts silenced (sessions/$session_id/silenced created) without a
-#      voice, and no context, engine, or announcement is produced. Disabled
-#      sessions do not consume a rotation slot; /session-tts:tts on assigns
-#      the voice on late activation.
+#   1. Set the initial state from SESSION_TTS_ENABLED. A session that
+#      starts silenced (0/false/no) gets no voice until /session-tts:tts on.
+#      Later SessionStart events use the recorded state, including
+#      state copied to the new session ID after /clear.
 #   2. Assign a voice to this session (rotating through the configured
 #      voices, see ensure_speaker). The assignment lives at
 #      sessions/$session_id/speaker; once written it is kept across re-fires
-#      (clear/compact) so the voice stays stable for the lifetime of the
-#      session.
+#      (resume/compact/clear) so the voice stays stable for the session.
 #   3. Make sure the local TTS engine is installed and running. Idempotent —
 #      typical re-runs do nothing.
 
@@ -20,23 +18,48 @@ set -e
 # shellcheck source=lib/voice-context.sh
 . "${CLAUDE_PLUGIN_ROOT}/scripts/lib/voice-context.sh"
 
-session_id=$(jq -r '.session_id // empty')
+input=$(cat)
+session_id=$(printf '%s' "$input" | jq -r '.session_id // empty')
 if [ -z "$session_id" ]; then
   exit 0
 fi
 
 data_dir="$HOME/.claude/session-tts"
 session_dir="$data_dir/sessions/$session_id"
+source=$(printf '%s' "$input" | jq -r '.source // empty')
 
-mkdir -p "$session_dir"
+# Both hook commands use exec, so PPID is shared across /clear.
+clear_handoff="$data_dir/clear-$PPID"
+if [ -f "$clear_handoff" ]; then
+  previous_session_id=$(cat "$clear_handoff")
+  rm -f "$clear_handoff"
+  if [ "$source" = "clear" ] && [ "$previous_session_id" != "$session_id" ] &&
+     [ ! -e "$session_dir/speaker" ] && [ ! -e "$session_dir/silenced" ]; then
+    previous_session_dir="$data_dir/sessions/$previous_session_id"
+    mkdir -p "$session_dir"
+    for state in silenced pan speaker; do
+      if [ -f "$previous_session_dir/$state" ]; then
+        cp "$previous_session_dir/$state" "$session_dir/$state"
+      fi
+    done
+  fi
+fi
 
-# --- SESSION_TTS_ENABLED gate ---
-case "${SESSION_TTS_ENABLED:-1}" in
-  0|false|no)
-    touch "$session_dir/silenced"
-    exit 0
-    ;;
-esac
+# Silenced sessions skip initialization and narration context.
+if [ -e "$session_dir/silenced" ]; then
+  exit 0
+fi
+
+# Apply the default only while the session has no recorded state.
+if [ ! -e "$session_dir/speaker" ]; then
+  case "${SESSION_TTS_ENABLED:-1}" in
+    0|false|no)
+      mkdir -p "$session_dir"
+      touch "$session_dir/silenced"
+      exit 0
+      ;;
+  esac
+fi
 
 # --- pick a voice for this session (only if it has no current voice) ---
 newly_assigned=0

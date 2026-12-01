@@ -4,11 +4,7 @@
 # playback for this session so audio doesn't outlive the session
 # that started it.
 #
-# The session directory (`sessions/<sid>/`) and its contents (speaker,
-# silenced) are intentionally NOT touched: a /clear leaves the same
-# session_id alive, and the next SessionStart re-fires on the same id
-# — keeping those files makes the voice stable across clear/compact,
-# which is the explicit goal in DESIGN §1.
+# On /clear, record the old session ID for the next SessionStart.
 
 set -e
 
@@ -17,7 +13,15 @@ session_id=$(printf '%s' "$input" | jq -r '.session_id // empty')
 
 [ -z "$session_id" ] && exit 0
 
-pidfile="$HOME/.claude/session-tts/sessions/$session_id/playback"
+data_dir="$HOME/.claude/session-tts"
+session_dir="$data_dir/sessions/$session_id"
+reason=$(printf '%s' "$input" | jq -r '.reason // empty')
+if [ "$reason" = "clear" ] && { [ -e "$session_dir/speaker" ] || [ -e "$session_dir/silenced" ]; }; then
+  # The hook command uses exec, so PPID identifies the Claude Code process.
+  printf '%s\n' "$session_id" > "$data_dir/clear-$PPID"
+fi
+
+pidfile="$session_dir/playback"
 [ -f "$pidfile" ] || exit 0
 
 pgid=$(cat "$pidfile" 2>/dev/null || echo "")
