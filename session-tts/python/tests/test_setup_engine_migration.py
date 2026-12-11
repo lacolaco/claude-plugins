@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import time
 from pathlib import Path
 from types import ModuleType
 
+import httpx
 import pytest
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "setup_engine.py"
@@ -23,6 +25,11 @@ def setup_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(module, "DATA_DIR", data_dir)
     monkeypatch.setattr(module, "LEGACY_ENGINE_DIR", data_dir / "engine")
     monkeypatch.setattr(module, "LEGACY_ENGINE_PID", data_dir / "engine.pid")
+    monkeypatch.setattr(module, "LEGACY_USER_DICT", tmp_path / "user_dict.json")
+    monkeypatch.setattr(module, "SETUP_LOCK", data_dir / "setup.lock")
+    monkeypatch.setattr(module, "ENGINE_BASE_URL", "http://mock-engine.invalid")
+    monkeypatch.setattr(module, "ensure_engine_binary", lambda: None)
+    monkeypatch.setattr(module, "ensure_engine_running", lambda: None)
     return module
 
 
@@ -61,3 +68,70 @@ def test_leaves_unrelated_process_with_recycled_pid(
 def test_no_legacy_install_is_a_noop(setup_engine: ModuleType) -> None:
     setup_engine.migrate_legacy_engine()
     assert list(setup_engine.DATA_DIR.iterdir()) == []
+
+
+@pytest.mark.parametrize("legacy_arrays", [True, False])
+def test_imports_legacy_dictionary_once_after_engine_starts(
+    setup_engine: ModuleType, monkeypatch: pytest.MonkeyPatch, legacy_arrays: bool
+) -> None:
+    word_id = "12345678-1234-5678-1234-567812345678"
+    word = {
+        "surface": "担々麺",
+        "priority": 5,
+        "context_id": 1348,
+        "part_of_speech": "名詞",
+        "part_of_speech_detail_1": "固有名詞",
+        "part_of_speech_detail_2": "一般",
+        "part_of_speech_detail_3": "*",
+        "inflectional_type": "*",
+        "inflectional_form": "*",
+        "stem": "担々麺",
+        "yomi": "タンタンメン",
+        "pronunciation": "タンタンメン",
+        "accent_type": 3,
+        "mora_count": 6,
+        "accent_associative_rule": "*",
+    }
+    legacy_word = word.copy()
+    if legacy_arrays:
+        legacy_word.update(
+            word_type="PROPER_NOUN_PERSON",
+            context_id=1353,
+            part_of_speech_detail_2="人名",
+            stem=["担々", "麺"],
+            yomi=["タンタン", "メン"],
+            pronunciation=["タンタン", "メン"],
+            accent_type=[3, 1],
+            mora_count=[4, 2],
+        )
+    duplicate_id = "12345678-1234-5678-1234-567812345679"
+    existing_id = "12345678-1234-5678-1234-567812345680"
+    duplicate = dict(legacy_word, surface="TTS2")
+    existing = dict(word, surface="ＴＴＳ２", pronunciation="ティーティーエス")
+    original = json.dumps({word_id: legacy_word, duplicate_id: duplicate})
+    setup_engine.LEGACY_USER_DICT.write_text(original)
+    events = []
+    monkeypatch.setattr(setup_engine, "ensure_engine_running", lambda: events.append("ready"))
+
+    def import_dictionary(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            assert events[-1] == "ready"
+            assert str(request.url) == "http://mock-engine.invalid/user_dict"
+            events.append("read")
+            return httpx.Response(200, json={existing_id: existing})
+        assert events[-1] == "read"
+        events.append("import")
+        assert request.method == "POST"
+        assert str(request.url) == "http://mock-engine.invalid/import_user_dict?override=false"
+        assert json.loads(request.content) == {word_id: word}
+        return httpx.Response(503 if events.count("import") == 1 else 204)
+
+    with httpx.Client(transport=httpx.MockTransport(import_dictionary)) as client:
+        monkeypatch.setattr(setup_engine.httpx, "get", client.get)
+        monkeypatch.setattr(setup_engine.httpx, "post", client.post)
+        assert setup_engine.main() == 1
+        assert setup_engine.main() == 0
+        assert setup_engine.main() == 0
+
+    assert events == ["ready", "read", "import", "ready", "read", "import", "ready"]
+    assert setup_engine.LEGACY_USER_DICT.read_text() == original

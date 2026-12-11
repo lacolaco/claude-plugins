@@ -1,6 +1,52 @@
 """Tests for `clean()`: paragraph/list-aware Markdown-to-prose conversion."""
 from __future__ import annotations
 
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("`setup.sh` と `scripts/regen-home`。", "setup sh と scripts/regen-home。"),
+        ("v0.15.1 / 127.0.0.1", "v0てん15てん1 / 127てん0てん0てん1"),
+        ("build-42 4/5 abc.2", "build-42 4/5 abc 2"),
+        ("PASS FAIL FAILED PASSED SKIP SKIPPED ERROR", "pass fail failed passed skip skipped error"),
+        ("WARNING RUNNING BUILD READY SUCCESS PENDING", "warning running build ready success pending"),
+        ("TODO DONE WARN", "TODO DONE WARN"),
+        ("SQL DNS CSS CI PR MR API LGTM HTML AWS JSON HTTP SSH URL",
+         "SQL DNS CSS CI PR MR API LGTM HTML AWS JSON HTTP SSH URL"),
+        ("PASSです。BYPASS PASS_COUNT Pass", "passです。BYPASS PASS_COUNT Pass"),
+        ("１.２.３ 1.２.3", "１てん２てん３ 1てん２てん3"),
+        ("版.1.2", "版 1てん2"),
+        ("設定完了.PASSです。", "設定完了 passです。"),
+        ("file.txt v1.2 file_1.txt", "file txt v1てん2 file_1 txt"),
+        ("Done.次へ. 次へ.! 完了.", "Done 次へ. 次へ ! 完了."),
+    ],
+)
+def test_normalizes_tokens_for_voicevox(say_response, text, expected):
+    assert say_response.clean(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("設定完了.next step.", "設定完了 next step."),
+        ("設定完了.Next step.", "設定完了 Next step."),
+        ("確認完了.OKです。", "確認完了 OKです。"),
+        ("和文.txt", "和文 txt"),
+        ("和文.txtと", "和文 txtと"),
+        ("設定.mdと", "設定 mdと"),
+        ("WARN.log", "WARN log"),
+    ],
+)
+def test_non_decimal_periods_match_original_cleanup(say_response, text, expected):
+    assert say_response.clean(text) == expected
+
+
+@pytest.mark.parametrize("text", ["上/下から選べます。", "yes/no", "re-enterしてください。"])
+def test_hyphens_and_slashes_match_original_cleanup(say_response, text):
+    assert say_response.clean(text) == text
+
 
 class TestParagraphHandling:
     def test_single_paragraph_passes_through(self, say_response):
