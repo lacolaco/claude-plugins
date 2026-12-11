@@ -14,7 +14,7 @@
     {
       "name": "session-tts",
       "description": "Read Claude Code responses aloud locally with a different Japanese VOICEVOX voice and stereo position per session. Instructs Claude to deliver mid-turn progress narration via a synchronous Bash call into the say adapter, plus a TodoWrite hook that nudges narration at task transitions. Permission prompts include the workspace name. SESSION_TTS_ENABLED sets the initial state (ON by default). SESSION_TTS_VOLUME sets the default volume. /session-tts:tts controls the session state across resume, compact, and clear. /session-tts:volume overrides playback volume. The local VOICEVOX Engine (bundled voices, five-voice rotation) is managed automatically. Apple Silicon only.",
-      "version": "0.15.1",
+      "version": "0.15.2",
       "source": "./session-tts"
     }
   ]

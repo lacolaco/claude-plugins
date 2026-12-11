@@ -166,6 +166,21 @@ PIDFILE = (
 
 # --- text cleanup ----------------------------------------------------------
 
+# A closed list keeps uppercase acronyms and identifiers in letter-spelled form.
+_STATUS_READINGS = {
+    "PASS": "pass",
+    "FAIL": "fail",
+    "SKIP": "skip",
+    "TODO": "トゥードゥー",
+    "DONE": "ダン",
+    "ERROR": "error",
+    "WARN": "ウォーン",
+}
+_STATUS_WORD = re.compile(
+    r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_READINGS) + r")(?![A-Za-z0-9_])"
+)
+_SEPARATOR_READINGS = {".": "ドット", "-": "ハイフン", "/": "スラッシュ"}
+
 
 def _strip_inline_markdown(text: str) -> str:
     # Markdown image: drop entirely (alt text rarely speaks well).
@@ -187,12 +202,15 @@ def _strip_inline_markdown(text: str) -> str:
     #     ends up directly adjacent to whatever clause break clean() inserted,
     #     instead of being left with a dangling space before the punctuation.
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
-    # Inline `.` (e.g. `say.sh`, `src/foo.tsx`, `0.7.3`, `127.0.0.1`) is read by
-    # the engine as a sentence boundary and chops the surrounding text apart
-    # with a long pause. Replace it with a space so the parts speak as adjacent
-    # tokens. A sentence-ending `.` (followed by whitespace or end of string) is
-    # left alone so real sentence breaks still get their pause.
+    # VOICEVOX pauses at separators inside tokens. It also pauses at spaces
+    # next to numbers and between some Japanese words.
+    text = re.sub(r"(?<=\d)\.(?=\d)", "てん", text)
+    text = re.sub(r"(?<=[A-Za-z])[./-](?=[A-Za-z])", " ", text)
+    text = re.sub(
+        r"(?<=\w)[./-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text
+    )
     text = re.sub(r"\.(?=\S)", " ", text)
+    text = _STATUS_WORD.sub(lambda m: _STATUS_READINGS[m[0]], text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
     # it as a sentence boundary and insert a pause between the sigil
@@ -299,47 +317,29 @@ def clean(text: str) -> str:
 
 # --- chunking --------------------------------------------------------------
 
+_SENTENCE_BOUNDARY = re.compile(r"(?<=[。．！？!?.])(?![。．！？!?.])")
+_CLAUSE_PUNCT = re.compile(r"[、，]")
+
 
 def _force_split(text: str, max_chars: int) -> list[str]:
-    """Split text longer than max_chars, preferring a whitespace boundary.
-
-    When a "sentence" (one slice between Japanese/ASCII terminal punctuation)
-    is itself longer than the chunk budget, we have to break it mid-sentence.
-    A naive fixed-width slice cuts English words in half (`co|nsumer`), which
-    sounds wrong. Instead, search backwards from `max_chars` for the last
-    space and break there. Fall back to a hard slice only when the slice has
-    no space at all (e.g. a long CJK run).
-
-    The breaking space is kept at the end of the preceding chunk so callers
-    that join chunks with `""` (as `split_into_chunks` does when re-flowing
-    the tail past the first chunk) don't lose the word boundary.
-    """
+    """Split an oversized sentence at a clause, space, or the budget."""
     out: list[str] = []
     while len(text) > max_chars:
-        split_at = text.rfind(" ", 0, max_chars + 1)
-        if split_at <= 0:
-            # No whitespace within the budget; hard slice.
-            out.append(text[:max_chars])
-            text = text[max_chars:]
+        clauses = list(_CLAUSE_PUNCT.finditer(text, 0, max_chars))
+        if clauses:
+            end = clauses[-1].end()
         else:
-            # Keep the breaking space on the LEFT chunk so concatenation
-            # with the next chunk preserves the original word boundary.
-            out.append(text[: split_at + 1])
-            text = text[split_at + 1 :]
+            space = text.rfind(" ", 1, max_chars + 1)
+            end = space + 1 if 0 < space < max_chars else max_chars
+        out.append(text[:end])
+        text = text[end:]
     if text:
         out.append(text)
     return out
 
 
 def _split_paragraph(text: str, max_chars: int) -> list[str]:
-    # Boundary set is sentence-terminal punctuation only — `、，,` are
-    # intentionally excluded. Each chunk gets a `prePhonemeLength = 0.5`
-    # pad and a separate `afplay` device-open transient, which together
-    # turn every chunk boundary into ~0.5+ s of unintended silence. Using
-    # commas as boundaries therefore inserts a long pause inside what the
-    # engine would otherwise read as a single prosodic phrase. Leaving
-    # commas in-chunk lets the engine produce its own natural micro-pause.
-    parts = re.split(r"(?<=[。．！？!?.])\s*", text)
+    parts = _SENTENCE_BOUNDARY.split(text)
     chunks: list[str] = []
     current = ""
     for part in parts:
@@ -363,27 +363,40 @@ def _split_paragraph(text: str, max_chars: int) -> list[str]:
     return chunks
 
 
-def split_into_chunks(text: str) -> list[str]:
-    """Split on paragraphs first, then sentence-terminal boundaries.
+def _first_chunk_end(paragraph: str) -> int:
+    if len(paragraph) <= FIRST_CHUNK_MAX:
+        return len(paragraph)
 
-    The first chunk is capped at FIRST_CHUNK_MAX so the engine returns
-    something playable as fast as possible; subsequent chunks use
-    LATER_CHUNK_MAX to keep the cadence natural.
-    """
+    sentences = _SENTENCE_BOUNDARY.finditer(paragraph)
+    first = next(sentences, None)
+    first_end = first.end() if first else len(paragraph)
+    if first_end <= FIRST_CHUNK_MAX:
+        end = first_end
+        for sentence in sentences:
+            if sentence.end() > FIRST_CHUNK_MAX:
+                break
+            end = sentence.end()
+        return end
+
+    clauses = list(_CLAUSE_PUNCT.finditer(paragraph, 0, FIRST_CHUNK_MAX))
+    if clauses:
+        return clauses[-1].end()
+    clause = _CLAUSE_PUNCT.search(paragraph, FIRST_CHUNK_MAX, first_end)
+    return clause.end() if clause else first_end
+
+
+def split_into_chunks(text: str) -> list[str]:
+    """Target a short first chunk ending at a sentence or clause boundary."""
     chunks: list[str] = []
     for paragraph in text.split("\n\n"):
         paragraph = paragraph.strip()
         if not paragraph:
             continue
         if not chunks:
-            head = _split_paragraph(paragraph, FIRST_CHUNK_MAX)
-            if head:
-                chunks.append(head[0])
-                if len(head) > 1:
-                    rest = "".join(head[1:])
-                    chunks.extend(_split_paragraph(rest, LATER_CHUNK_MAX))
-        else:
-            chunks.extend(_split_paragraph(paragraph, LATER_CHUNK_MAX))
+            end = _first_chunk_end(paragraph)
+            chunks.append(paragraph[:end])
+            paragraph = paragraph[end:]
+        chunks.extend(_split_paragraph(paragraph, LATER_CHUNK_MAX))
     return chunks
 
 

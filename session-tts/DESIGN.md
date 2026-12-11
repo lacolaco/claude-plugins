@@ -75,7 +75,7 @@ adapter (hook stdin / skill arg)
   → say-response.py (stdin = text, env = speaker + session id)
       ├── kill_previous_playback (preempt)
       ├── clean()              # strip markdown
-      ├── split_into_chunks()  # paragraph → sentence (commas not used)
+      ├── split_into_chunks()  # paragraphs, sentences, then clauses if needed
       ├── resolve_pan()        # sessions/<sid>/pan × PAN_RANGE
       ├── synth_worker  ──┐    (/synthesis → apply_pan: mono → stereo WAV)
       │                    ├── play_queue (FIFO)
@@ -311,8 +311,8 @@ as it is below 1.
 `python/setup_engine.py` runs in the background on each `SessionStart`
 for an active session and on late activation. The whole run holds an exclusive
 `flock` on `setup.lock`, so concurrent sessions do not download or
-spawn twice; the later ones find the engine ready. It is split into
-three idempotent steps:
+spawn twice; the later ones find the engine ready. The setup runs four
+idempotent steps:
 
 1. **`migrate_legacy_engine`** — upgrade path from the AivisSpeech
    Engine used by 0.13 and earlier. If `engine.pid` exists and that
@@ -335,6 +335,15 @@ three idempotent steps:
    app's default 50021, so the two never collide. On macOS,
    `taskpolicy -t 0 -l 0` is prepended to give the engine the highest
    throughput / latency tiers.
+4. **`import_legacy_user_dict`** — after VOICEVOX is ready, read
+   `AivisSpeech-Engine/user_dict.json` from the macOS user Application
+   Support directory if it exists. Merge entries by UUID via
+   `POST /import_user_dict?override=false` so existing VOICEVOX entries
+   take precedence. Join multiple pronunciation phrases, retain the
+   first phrase's accent, and map AivisSpeech-specific proper nouns to
+   VOICEVOX's general proper noun. Record completion in
+   `aivisspeech-user-dict-imported` under the plugin data directory.
+   A failed import retries at the next setup. The source file stays intact.
 
 Typical re-runs hit only the first half of step 3 (a sub-100 ms
 `/version` probe) and exit. The whole bootstrap is wrapped in a single
@@ -363,11 +372,17 @@ Stripped:
 - Decorative dash runs of 2+ from `―—–─━` (e.g. ` Insight ―――`,
   `━━━ section ━━━`) — collapsed to a single space. A lone `—` / `–`
   is left alone so it can still function as prose punctuation.
-- Inline `.` between non-space chars (e.g. `say.sh`, `src/foo.tsx`,
-  `0.7.3`, `127.0.0.1`) — replaced with a single space. The engine
-  otherwise treats `.` as a sentence boundary and inserts a long
-  pause inside the filename. A sentence-ending `.` (followed by
-  whitespace or end of text) is left alone.
+- Inline `.`, `-`, and `/` between ASCII letters become spaces to
+  avoid pauses inside tokens such as `say.sh` and `scripts/regen-home`.
+  A period between digits becomes `てん`, as in `0.7.3` and
+  `127.0.0.1`. Between other word characters, the separators are read
+  as `ドット`, `ハイフン`, and `スラッシュ` because VOICEVOX can
+  pause at a space next to digits or Japanese text. A sentence-ending
+  period is preserved.
+- The uppercase status words `PASS`, `FAIL`, `SKIP`, and `ERROR`
+  become lowercase for word pronunciation. `TODO`, `DONE`, and
+  `WARN` use kana readings. Acronyms such as `CI`, `PR`, and `API`
+  retain their uppercase spelling.
 - Token-leading `!` (e.g. GitLab `MR !107`, `!42`, `!Important`) —
   stripped. The `!` there is a reference sigil, not an exclamation;
   without this the engine treats it as a sentence boundary and
@@ -409,30 +424,23 @@ that is truncated.
 Two-level split:
 
 1. Paragraphs (split on `\n\n`+).
-2. Inside each paragraph, **sentence-terminal** boundaries only:
-   `。．！？!?` and ASCII `.`. Commas (`、，,`) are deliberately
-   **not** boundaries. Every chunk gets a `prePhonemeLength = 0.5`
-   lead-in pad and a separate `afplay` device-open transient, so
-   each boundary adds ~0.5+ s of unintended silence. Splitting at
-   commas would turn what the engine reads as one prosodic phrase
-   into multiple chunks separated by long pauses; leaving commas
-   in-chunk lets the engine produce its own natural micro-pause.
+2. In each paragraph, pack sentences separated by `。．！？!?`
+   or ASCII `.` within the chunk budget. Keep commas inside
+   sentences that fit to limit the number of playback pauses.
 
 Bounds:
 
-- `FIRST_CHUNK_MAX = 60` chars — the first chunk is small so the engine
-  returns audio fast and the user hears something within a second.
+- `FIRST_CHUNK_MAX = 60` chars is the target for early playback.
+  If the first sentence exceeds it, end the first chunk at the last
+  `、` or `，` within the target. If neither occurs there, extend
+  to the next clause, sentence, or paragraph boundary.
 - `LATER_CHUNK_MAX = 250` chars — later chunks are closer to the
   engine's "sweet spot" (the docs warn that `> 1000` chars per
   `/synthesis` call collapses prosody into monotone and may leak
   memory).
-- When a single sentence (one slice between terminal punctuation) is
-  itself longer than the budget, `_force_split` breaks it at the last
-  ASCII space before the limit instead of slicing mid-word
-  (`co|nsumer`). The breaking space stays on the left chunk so
-  `"".join(chunks[1:])` (used to re-flow the tail past the first
-  chunk) doesn't lose the word boundary. Falls back to a hard slice
-  only when the slice has no space at all (e.g. a long CJK run).
+- When a later sentence exceeds the budget, split at the last
+  `、` or `，` within it, then at the last space if there is no comma.
+  Use a fixed-width slice only if neither boundary is available.
 - `MAX_CHUNKS = 8` — past this, chunks are dropped and a closing
   `「以下、省略します。」` is appended so the user hears the cut
   instead of an abrupt mid-sentence stop. Without this cap, a verbose
@@ -771,8 +779,9 @@ parametrized block so a regression points at the specific behavior
 that broke. Shell-level tests run `say.sh`, `remind-say.sh`,
 `session-on.sh`, and `tts.sh` against an isolated `HOME` with a stub
 `uv` (voice rotation, the enable gate, late activation, legacy speaker
-ids, pan assignment and stability), and `test_setup_engine_migration.py` covers stopping and removing
-the legacy AivisSpeech install.
+ids, pan assignment and stability). `test_setup_engine_migration.py`
+covers stopping and removing the legacy AivisSpeech install, plus
+dictionary conversion, import, and retry against a mocked engine.
 
 Run locally:
 

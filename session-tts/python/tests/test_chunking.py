@@ -11,11 +11,9 @@ class TestForceSplitRoundtrip:
             "reasonable instead of in the middle of a word"
         )
         chunks = say_response._force_split(text, 30)
-        # `"".join` is what split_into_chunks does when re-flowing the tail
-        # past the first chunk; the boundary space must not be lost.
         assert "".join(chunks) == text
 
-    def test_each_chunk_within_budget_except_hard_slice(self, say_response):
+    def test_each_chunk_within_budget(self, say_response):
         text = (
             "these are many english words that need to be split somewhere "
             "reasonable instead of in the middle of a word"
@@ -34,21 +32,9 @@ class TestForceSplitRoundtrip:
 
 class TestForceSplitWordBoundary:
     def test_breaks_at_last_space_before_budget(self, say_response):
-        # "consumer invariant" within a long sentence: the break should be
-        # between the two words, not inside one of them.
         text = "abc def ghi jkl mno pqr stu vwx yz"  # 33 chars with spaces
         chunks = say_response._force_split(text, 15)
-        for c in chunks:
-            # No chunk should end with a partial word (i.e., a letter then
-            # immediately the next chunk continues with more letters from
-            # the same word).
-            stripped = c.rstrip()
-            if stripped and not stripped.endswith(" "):
-                # Trailing char must be at a word boundary in the source.
-                # We can verify by checking that `text` has a space right
-                # after this chunk's end position.
-                pass
-        # The simpler invariant: rejoining preserves the original.
+        assert chunks[0] == "abc def ghi jkl"
         assert "".join(chunks) == text
 
 
@@ -84,15 +70,33 @@ class TestSplitIntoChunks:
         for c in chunks[1:]:
             assert len(c) <= say_response.LATER_CHUNK_MAX
 
+    @pytest.mark.parametrize("comma", ["、", "，"])
+    def test_oversized_sentence_prefers_clause_over_later_space(self, say_response, comma):
+        clause = "設定を確認した結果" + comma
+        sentence = clause + "the current configuration " * 12 + "is valid."
+        chunks = say_response.split_into_chunks(sentence)
+        assert chunks[0] == clause
+        assert "".join(chunks) == sentence
+        assert all(len(c) <= say_response.LATER_CHUNK_MAX for c in chunks[1:])
 
-class TestCommaIsNotASplitBoundary:
-    """Regression: `、，,` must not act as chunk boundaries.
+    def test_later_oversized_sentence_prefers_clause_over_space(self, say_response):
+        clause = "検査結果を確認したため、"
+        sentence = clause + "the configuration remains valid " * 8 + "today."
+        chunks = say_response.split_into_chunks("報告します。\n\n" + sentence)
+        assert chunks[:2] == ["報告します。", clause]
+        assert "".join(chunks[1:]) == sentence
 
-    Each chunk adds `prePhonemeLength = 0.5` of leading silence and a separate
-    `afplay` device-open transient, so splitting at commas inserts unintended
-    half-second pauses inside what the engine would otherwise read as a single
-    prosodic phrase. The engine handles its own micro-pause at commas.
-    """
+    @pytest.mark.parametrize("punctuation", ["、", "。", ""])
+    def test_first_chunk_extends_to_natural_boundary(self, say_response, punctuation):
+        first = "詳細な設定を確認しました" * 6 + punctuation
+        rest = "結果を報告します。" if punctuation else ""
+        chunks = say_response.split_into_chunks(first + rest)
+        assert chunks[0] == first
+        assert "".join(chunks) == first + rest
+
+
+class TestFittingSentences:
+    """Commas stay inside sentences that fit in the chunk budget."""
 
     def test_single_sentence_with_commas_stays_one_chunk(self, say_response):
         text = "あれもこれも、それも、どれもが、まとめて一文に収まっている。"
@@ -148,7 +152,7 @@ class TestIntegratedPipeline:
         assert "(draft)。" in cleaned
         assert "https://" not in cleaned
         assert "MR 108" in cleaned and "MR !108" not in cleaned
-        assert "validate-check sh" in cleaned
+        assert "validate check sh" in cleaned
 
         chunks = say_response.split_into_chunks(cleaned)
         # Word boundaries preserved: `consumer invariant` must stay split

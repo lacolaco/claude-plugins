@@ -50,12 +50,12 @@ class TestInlinePeriod:
         "src,expected",
         [
             ("say.sh", "say sh"),
-            ("src/foo.tsx", "src/foo tsx"),
-            ("version 0.7.3", "version 0 7 3"),
-            ("127.0.0.1", "127 0 0 1"),
+            ("src/foo.tsx", "src foo tsx"),
+            ("version 0.7.3", "version 0てん7てん3"),
+            ("127.0.0.1", "127てん0てん0てん1"),
         ],
     )
-    def test_inline_period_becomes_space(self, say_response, src, expected):
+    def test_inline_period_normalized(self, say_response, src, expected):
         assert say_response._strip_inline_markdown(src) == expected
 
     @pytest.mark.parametrize(

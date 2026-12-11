@@ -1,6 +1,24 @@
 """Tests for `clean()`: paragraph/list-aware Markdown-to-prose conversion."""
 from __future__ import annotations
 
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("`setup.sh` と `scripts/regen-home`。", "setup sh と scripts regen home。"),
+        ("v0.15.1 / 127.0.0.1", "v0てん15てん1 / 127てん0てん0てん1"),
+        ("build-42 4/5 abc.2", "buildハイフン42 4スラッシュ5 abcドット2"),
+        ("日本語/英語", "日本語スラッシュ英語"),
+        ("PASS FAIL SKIP TODO DONE ERROR WARN", "pass fail skip トゥードゥー ダン error ウォーン"),
+        ("CI PR MR API LGTM HTML AWS", "CI PR MR API LGTM HTML AWS"),
+        ("PASSです。BYPASS PASS_COUNT Pass", "passです。BYPASS PASS_COUNT Pass"),
+    ],
+)
+def test_normalizes_tokens_for_voicevox(say_response, text, expected):
+    assert say_response.clean(text) == expected
+
 
 class TestParagraphHandling:
     def test_single_paragraph_passes_through(self, say_response):

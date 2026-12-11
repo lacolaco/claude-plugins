@@ -10,6 +10,7 @@ there is no separate model install step.
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import shutil
 import signal
@@ -52,6 +53,9 @@ SETUP_LOCK = DATA_DIR / "setup.lock"
 # a variable that could be empty.
 LEGACY_ENGINE_DIR = DATA_DIR / "engine"
 LEGACY_ENGINE_PID = DATA_DIR / "engine.pid"
+LEGACY_USER_DICT = (
+    Path.home() / "Library" / "Application Support" / "AivisSpeech-Engine" / "user_dict.json"
+)
 
 
 def log(msg: str) -> None:
@@ -112,6 +116,46 @@ def remove_legacy_engine_dir() -> None:
 def migrate_legacy_engine() -> None:
     stop_legacy_engine()
     remove_legacy_engine_dir()
+
+
+def import_legacy_user_dict() -> None:
+    imported = DATA_DIR / "aivisspeech-user-dict-imported"
+    if imported.exists() or not LEGACY_USER_DICT.is_file():
+        return
+
+    words = json.loads(LEGACY_USER_DICT.read_text(encoding="utf-8"))
+    for word in words.values():
+        word.pop("word_type", None)
+        # VOICEVOX accepts a single pronunciation and accent per entry.
+        for field in ("stem", "yomi", "pronunciation"):
+            if isinstance(word[field], list):
+                word[field] = "".join(word[field])
+        if isinstance(word["accent_type"], list):
+            word["accent_type"] = word["accent_type"][0]
+        if isinstance(word.get("mora_count"), list):
+            word["mora_count"] = sum(word["mora_count"]) or None
+        # AivisSpeech has additional proper-noun subtypes that VOICEVOX
+        # rejects. Use VOICEVOX's general proper noun for those entries.
+        if word.get("context_id", 1348) not in {1348, 1345, 642, 20, 1358}:
+            word.update(
+                context_id=1348,
+                part_of_speech="名詞",
+                part_of_speech_detail_1="固有名詞",
+                part_of_speech_detail_2="一般",
+                part_of_speech_detail_3="*",
+                accent_associative_rule="*",
+            )
+
+    if words:
+        response = httpx.post(
+            f"{ENGINE_BASE_URL}/import_user_dict",
+            params={"override": "false"},
+            json=words,
+            timeout=30.0,
+        )
+        response.raise_for_status()
+        log(f"imported {len(words)} legacy AivisSpeech dictionary entries")
+    imported.touch()
 
 
 # --- engine binary ---------------------------------------------------------
@@ -221,6 +265,7 @@ def main() -> int:
             migrate_legacy_engine()
             ensure_engine_binary()
             ensure_engine_running()
+            import_legacy_user_dict()
     except Exception as e:
         log(f"setup failed: {e!r}")
         return 1
