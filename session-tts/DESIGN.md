@@ -373,12 +373,14 @@ Stripped:
 - Decorative dash runs of 2+ from `―—–─━` (e.g. ` Insight ―――`,
   `━━━ section ━━━`) — collapsed to a single space. A lone `—` / `–`
   is left alone so it can still function as prose punctuation.
-- A period before an ASCII or full-width Latin letter or digit is
-  an inline separator. Between digits it becomes `てん`. After other
-  non-ASCII characters it is removed, since a space after Japanese text
-  can produce a pause. Otherwise it becomes a space. Periods before
-  Japanese characters, whitespace, punctuation, or the end of the text
-  are preserved.
+- A period between ASCII or full-width digits becomes `てん`. After a
+  non-ASCII character, remove the period only before an extension of
+  one to five lowercase ASCII letters or digits that ends at a
+  non-alphanumeric character or the end of the text. This avoids a
+  pause in names such as `和文.txt` and preserves the sentence break in
+  `設定完了.Next step.`. At the start of the text or after an ASCII
+  character, replace the period with a space if an ASCII or full-width
+  Latin letter or digit follows it.
 - Inline `-` and `/` between ASCII letters become spaces. Between
   other word characters they become `ハイフン` and `スラッシュ`.
 - Verified uppercase status words such as `PASS`, `FAILED`, and

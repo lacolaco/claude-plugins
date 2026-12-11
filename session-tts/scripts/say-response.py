@@ -197,11 +197,12 @@ def _strip_inline_markdown(text: str) -> str:
     #     ends up directly adjacent to whatever clause break clean() inserted,
     #     instead of being left with a dangling space before the punctuation.
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
-    text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
     text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
+    # Match short lowercase extensions before folding the case of status words.
     # A space after Japanese text can produce the same pause as a period.
-    text = re.sub(r"(?<=[^\x00-\x7f])" + _PERIOD_BEFORE_ALNUM, "", text)
-    text = re.sub(_PERIOD_BEFORE_ALNUM, " ", text)
+    text = re.sub(r"(?<=[^\x00-\x7f])\.(?=[a-z0-9]{1,5}(?![^\W_]))", "", text)
+    text = re.sub(r"(?<![^\x00-\x7f])" + _PERIOD_BEFORE_ALNUM, " ", text)
+    text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
     text = re.sub(r"(?<=[A-Za-z])[/-](?=[A-Za-z])", " ", text)
     text = re.sub(r"(?<=\w)[/-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
