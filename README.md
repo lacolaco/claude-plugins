@@ -7,7 +7,7 @@ Claude Code plugins by lacolaco.
 | Plugin | Description |
 |--------|-------------|
 | [protect-main-branch](./protect-main-branch) | Prevent git operations that would modify the main branch (configurable) |
-| [session-tts](./session-tts) | Read Claude Code responses aloud locally with a different Japanese voice and stereo position per session. Instructs Claude to deliver mid-turn progress narration via a synchronous Bash call into the say adapter. Permission prompts include the workspace name. TTS starts ON by default. Set the initial state via `SESSION_TTS_ENABLED`; playback volume is adjustable via `/session-tts:volume`. Engine and voices (VOICEVOX) are managed automatically (Apple Silicon) |
+| [session-tts](./session-tts) | Read Claude Code responses aloud locally with a different Japanese voice and stereo position per session. Summarizes over-limit replies with Claude Haiku. Instructs Claude to deliver mid-turn progress narration via a synchronous Bash call into the say adapter. Permission prompts include the workspace name. TTS starts ON by default. Set the initial state via `SESSION_TTS_ENABLED`; playback volume is adjustable via `/session-tts:volume`. Engine and voices (VOICEVOX) are managed automatically (Apple Silicon) |
 
 ## protect-main-branch
 
@@ -85,16 +85,16 @@ The allowlist accepts any subcommand, including `commit` and `push` — the plug
 
 ## session-tts
 
-Reads Claude Code's responses aloud on your local machine. Each Claude Code session is automatically assigned one of five Japanese [VOICEVOX](https://voicevox.hiroshiba.jp/) voices in a fixed rotation (ずんだもん, 四国めたん, 春日部つむぎ, 冥鳴ひまり, 東北きりたん), and plays from its own left/right stereo position picked at random, so when several sessions are running you can tell them apart by voice and by direction. Synthesis happens locally on a plugin-managed VOICEVOX Engine; no external API is called during playback.
+Reads Claude Code's responses aloud on your local machine. Each Claude Code session is automatically assigned one of five Japanese [VOICEVOX](https://voicevox.hiroshiba.jp/) voices in a fixed rotation (ずんだもん, 四国めたん, 春日部つむぎ, 冥鳴ひまり, 東北きりたん), and plays from its own left/right stereo position picked at random, so when several sessions are running you can tell them apart by voice and by direction. A plugin-managed VOICEVOX Engine synthesizes audio locally. When a reply exceeds the playback limits, the plugin sends the original reply to Claude Haiku for a short spoken Japanese summary.
 
 ### How it works
 
-The plugin subscribes to six hook events:
+The plugin uses these hook events:
 
 - **`SessionStart`** — assigns this session the next voice in the rotation (the assignment is stored at `~/.claude/session-tts/sessions/$session_id/speaker` and stays stable across resume, compact, and clear) and a random stereo position (stored next to it as `pan`, also kept for the whole session). When a new session starts with `SESSION_TTS_ENABLED=0`, it starts silenced without a voice (no context injection, no engine bootstrap, no announcement) and does not consume a rotation slot, so disabled sessions such as workers or `claude -p` runs do not make active sessions share a voice. Later events preserve the session state. For an active session, the hook injects the narration context and starts the idempotent engine bootstrap in the background.
 - **`SessionEnd`** stops in-flight playback via the per-session pidfile (`sessions/$session_id/playback`). On `/clear`, it records the old session ID so `SessionStart` can carry the TTS state, voice, and stereo position to the new ID.
-- **`Stop`** — fires when Claude finishes a normal response; speaks `last_assistant_message`
-- **`StopFailure`** — fires when the turn ends due to an API error; speaks `last_assistant_message`
+- **`Stop`** — fires when Claude finishes a normal response; speaks `last_assistant_message`, summarizing it first if it would be truncated.
+- **`StopFailure`** — fires when the turn ends due to an API error; uses the same reply playback path as `Stop`.
 - **`Notification`** with the `permission_prompt` matcher only — a tool needs approval → speaks 「<workspace>で承認待ちです」, where `<workspace>` is the basename of `cwd` from the hook input (e.g. 「claude-pluginsで承認待ちです」). Falls back to 「承認待ちです。」 if `cwd` is missing. (Other Notification subtypes including `idle_prompt` are intentionally not subscribed.)
 - **Reminder hooks** (do not speak, only inject context):
   - **`PostToolUse:TodoWrite`** — task transition: nudge to narrate completion → next task
@@ -117,6 +117,7 @@ The plugin is structured around a single **core**, `scripts/say-response.py`, th
 - Trims token-leading `!` (e.g. GitLab `MR !107`, `!42`) before synthesis. The `!` there is a reference sigil, not an exclamation, and the engine would otherwise pause between it and the number. Mid- or end-of-word `!` (`Done!`, `Wow! Great`) keeps its exclamation prosody.
 - Collapses runs of decorative dashes from `―—–─━` (2+ in a row, e.g. ` Insight ―――`, `━━━ section ━━━`) to a single space so the engine doesn't read the separators aloud or pause on them. A lone `—` / `–` is left alone so it can still function as prose punctuation.
 - Splits text on **paragraph boundaries first**, then sentence boundaries (`。．！？!?` and ASCII `.`) inside each paragraph. Commas (`、，,`) are deliberately **not** split points — every chunk adds `prePhonemeLength` lead-in silence plus an `afplay` device-open transient, so splitting at commas would turn the engine's natural micro-pause into a much longer unnatural gap. The first chunk is intentionally small (≤ 60 chars) so the first audible word arrives quickly even on long responses; later chunks are larger (≤ 250 chars) for natural cadence. Markdown headings (`## title`) are *not* emitted as their own paragraph — the heading text is folded into the next paragraph with a `。` separator, so a single-word heading does not become a 2-character chunk bracketed by audible silence.
+- After cleanup, replies over 2,000 characters or eight chunks go through the Claude Code CLI in print mode with Haiku. A usable summary goes through the same cleanup and chunking. If the CLI fails, takes over 30 seconds, or returns an unusable summary, the plugin reads the truncated original. The summary invocation disables user and project hooks and session history.
 - Synthesizes chunks via the local engine's HTTP API over a keep-alive `httpx.Client`, converts each mono WAV to stereo at the session's position (constant-power panning, limited to ±0.8 so both ears stay audible), and pushes each WAV onto a playback queue so audio starts as soon as the first chunk is ready (synthesis and playback run in parallel)
 - A player thread drains the queue, plays each WAV with macOS `afplay` in order, and deletes the temp files
 
@@ -124,7 +125,7 @@ Around the core are thin **adapters**, one per input source. Each adapter is res
 
 | Adapter | Input source | Text / Output |
 |---------|--------------|------|
-| `scripts/dispatch.sh` | Stop / StopFailure hook payload (stdin JSON) | `last_assistant_message` (spoken) |
+| `scripts/dispatch.sh` | Stop / StopFailure hook payload (stdin JSON) | Speaks the reply or its summary |
 | `scripts/notify-permission.sh` | Notification:permission_prompt payload | `<workspace>で承認待ちです。` (spoken) |
 | `skills/say/say.sh` | Bash tool argv (called by Claude synchronously for mid-turn narration) | the argument verbatim (spoken) |
 | `scripts/remind-say.sh <trigger>` | hook stdin (one of: TodoWrite, Monitor, Agent, UserPromptSubmit) | JSON `additionalContext` reminder (todo/monitor/agent) or plain stdout (prompt). Not spoken. |
