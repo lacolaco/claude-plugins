@@ -56,6 +56,8 @@ LEGACY_ENGINE_PID = DATA_DIR / "engine.pid"
 LEGACY_USER_DICT = (
     Path.home() / "Library" / "Application Support" / "AivisSpeech-Engine" / "user_dict.json"
 )
+# Match VOICEVOX's conversion of printable ASCII except space.
+_DICT_SURFACE_WIDTH = str.maketrans({char: char + 0xFEE0 for char in range(0x21, 0x7F)})
 
 
 def log(msg: str) -> None:
@@ -124,6 +126,17 @@ def import_legacy_user_dict() -> None:
         return
 
     words = json.loads(LEGACY_USER_DICT.read_text(encoding="utf-8"))
+    if words:
+        current = httpx.get(f"{ENGINE_BASE_URL}/user_dict")
+        current.raise_for_status()
+        existing = current.json()
+        surfaces = {word["surface"].translate(_DICT_SURFACE_WIDTH) for word in existing.values()}
+        words = {
+            word_id: word
+            for word_id, word in words.items()
+            if word_id not in existing and word["surface"].translate(_DICT_SURFACE_WIDTH) not in surfaces
+        }
+
     for word in words.values():
         word.pop("word_type", None)
         # VOICEVOX accepts a single pronunciation and accent per entry.

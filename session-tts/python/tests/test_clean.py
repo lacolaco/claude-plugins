@@ -12,8 +12,12 @@ import pytest
         ("build-42 4/5 abc.2", "buildハイフン42 4スラッシュ5 abcドット2"),
         ("日本語/英語", "日本語スラッシュ英語"),
         ("PASS FAIL SKIP TODO DONE ERROR WARN", "pass fail skip トゥードゥー ダン error ウォーン"),
-        ("CI PR MR API LGTM HTML AWS", "CI PR MR API LGTM HTML AWS"),
-        ("PASSです。BYPASS PASS_COUNT Pass", "passです。BYPASS PASS_COUNT Pass"),
+        ("RUNNING BUILD READY WARNING FAILED PENDING", "running build ready warning failed pending"),
+        ("CI PR MR API LGTM HTML AWS JSON HTTP SSH URL", "CI PR MR API LGTM HTML AWS JSON HTTP SSH URL"),
+        ("PASSです。BYPASS PASS_COUNT Pass", "passです。bypass PASS_COUNT Pass"),
+        ("設定完了.次の処理です。", "設定完了.次の処理です。"),
+        ("Done.次の処理です。設定完了.Next step.", "Done.次の処理です。設定完了.Next step."),
+        ("file.txt v1.2 file_1.txt", "file txt v1てん2 file_1ドットtxt"),
     ],
 )
 def test_normalizes_tokens_for_voicevox(say_response, text, expected):

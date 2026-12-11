@@ -166,20 +166,25 @@ PIDFILE = (
 
 # --- text cleanup ----------------------------------------------------------
 
-# A closed list keeps uppercase acronyms and identifiers in letter-spelled form.
-_STATUS_READINGS = {
-    "PASS": "pass",
-    "FAIL": "fail",
-    "SKIP": "skip",
+_SPELLED_ACRONYMS = {
+    "API", "AWS", "CI", "CLI", "CPU", "GPU", "HTML", "HTTP", "JSON",
+    "LGTM", "MR", "PR", "SDK", "SSH", "URL", "XML", "YAML",
+}
+# These lowercase spellings still produce the wrong reading in VOICEVOX.
+_KANA_READINGS = {
     "TODO": "トゥードゥー",
     "DONE": "ダン",
-    "ERROR": "error",
     "WARN": "ウォーン",
 }
-_STATUS_WORD = re.compile(
-    r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_READINGS) + r")(?![A-Za-z0-9_])"
-)
-_SEPARATOR_READINGS = {".": "ドット", "-": "ハイフン", "/": "スラッシュ"}
+_ALL_CAPS_TOKEN = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}(?![A-Za-z0-9_])")
+_SEPARATOR_READINGS = {"-": "ハイフン", "/": "スラッシュ"}
+
+
+def _read_all_caps(match: re.Match[str]) -> str:
+    token = match[0]
+    if token in _SPELLED_ACRONYMS:
+        return token
+    return _KANA_READINGS.get(token, token.lower())
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -204,13 +209,11 @@ def _strip_inline_markdown(text: str) -> str:
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
     # VOICEVOX pauses at separators inside tokens. It also pauses at spaces
     # next to numbers and between some Japanese words.
-    text = re.sub(r"(?<=\d)\.(?=\d)", "てん", text)
+    text = _ALL_CAPS_TOKEN.sub(_read_all_caps, text)
+    text = re.sub(r"(?<=[0-9])\.(?=[0-9])", "てん", text)
     text = re.sub(r"(?<=[A-Za-z])[./-](?=[A-Za-z])", " ", text)
-    text = re.sub(
-        r"(?<=\w)[./-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text
-    )
-    text = re.sub(r"\.(?=\S)", " ", text)
-    text = _STATUS_WORD.sub(lambda m: _STATUS_READINGS[m[0]], text)
+    text = re.sub(r"(?<=[A-Za-z0-9_])\.(?=[A-Za-z0-9_])", "ドット", text)
+    text = re.sub(r"(?<=\w)[/-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
     # it as a sentence boundary and insert a pause between the sigil

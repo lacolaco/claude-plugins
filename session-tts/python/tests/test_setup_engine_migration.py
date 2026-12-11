@@ -104,13 +104,22 @@ def test_imports_legacy_dictionary_once_after_engine_starts(
             accent_type=[3, 1],
             mora_count=[4, 2],
         )
-    original = json.dumps({word_id: legacy_word})
+    duplicate_id = "12345678-1234-5678-1234-567812345679"
+    existing_id = "12345678-1234-5678-1234-567812345680"
+    duplicate = dict(legacy_word, surface="TTS2")
+    existing = dict(word, surface="ＴＴＳ２", pronunciation="ティーティーエス")
+    original = json.dumps({word_id: legacy_word, duplicate_id: duplicate})
     setup_engine.LEGACY_USER_DICT.write_text(original)
     events = []
     monkeypatch.setattr(setup_engine, "ensure_engine_running", lambda: events.append("ready"))
 
     def import_dictionary(request: httpx.Request) -> httpx.Response:
-        assert events[-1] == "ready"
+        if request.method == "GET":
+            assert events[-1] == "ready"
+            assert str(request.url) == "http://mock-engine.invalid/user_dict"
+            events.append("read")
+            return httpx.Response(200, json={existing_id: existing})
+        assert events[-1] == "read"
         events.append("import")
         assert request.method == "POST"
         assert str(request.url) == "http://mock-engine.invalid/import_user_dict?override=false"
@@ -118,10 +127,11 @@ def test_imports_legacy_dictionary_once_after_engine_starts(
         return httpx.Response(503 if events.count("import") == 1 else 204)
 
     with httpx.Client(transport=httpx.MockTransport(import_dictionary)) as client:
+        monkeypatch.setattr(setup_engine.httpx, "get", client.get)
         monkeypatch.setattr(setup_engine.httpx, "post", client.post)
         assert setup_engine.main() == 1
         assert setup_engine.main() == 0
         assert setup_engine.main() == 0
 
-    assert events == ["ready", "import", "ready", "import", "ready"]
+    assert events == ["ready", "read", "import", "ready", "read", "import", "ready"]
     assert setup_engine.LEGACY_USER_DICT.read_text() == original

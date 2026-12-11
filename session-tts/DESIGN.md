@@ -337,10 +337,11 @@ idempotent steps:
    throughput / latency tiers.
 4. **`import_legacy_user_dict`** — after VOICEVOX is ready, read
    `AivisSpeech-Engine/user_dict.json` from the macOS user Application
-   Support directory if it exists. Merge entries by UUID via
-   `POST /import_user_dict?override=false` so existing VOICEVOX entries
-   take precedence. Join multiple pronunciation phrases, retain the
-   first phrase's accent, and map AivisSpeech-specific proper nouns to
+   Support directory if it exists. Read the VOICEVOX dictionary via
+   `GET /user_dict` and skip entries whose UUID or width-normalized
+   surface already exists. Import the remaining entries via
+   `POST /import_user_dict?override=false`. Join multiple pronunciation
+   phrases, retain the first phrase's accent, and map AivisSpeech-specific proper nouns to
    VOICEVOX's general proper noun. Record completion in
    `aivisspeech-user-dict-imported` under the plugin data directory.
    A failed import retries at the next setup. The source file stays intact.
@@ -375,14 +376,15 @@ Stripped:
 - Inline `.`, `-`, and `/` between ASCII letters become spaces to
   avoid pauses inside tokens such as `say.sh` and `scripts/regen-home`.
   A period between digits becomes `てん`, as in `0.7.3` and
-  `127.0.0.1`. Between other word characters, the separators are read
-  as `ドット`, `ハイフン`, and `スラッシュ` because VOICEVOX can
-  pause at a space next to digits or Japanese text. A sentence-ending
-  period is preserved.
-- The uppercase status words `PASS`, `FAIL`, `SKIP`, and `ERROR`
-  become lowercase for word pronunciation. `TODO`, `DONE`, and
-  `WARN` use kana readings. Acronyms such as `CI`, `PR`, and `API`
-  retain their uppercase spelling.
+  `127.0.0.1`. Other periods between ASCII word characters become
+  `ドット`. Periods adjacent to non-ASCII text keep their sentence
+  boundary. Between other word characters, `-` and `/` become
+  `ハイフン` and `スラッシュ` because VOICEVOX can pause at a
+  space next to digits or Japanese text.
+- All-uppercase ASCII words become lowercase for word pronunciation.
+  Acronyms such as `CI`, `PR`, and `API` retain uppercase spelling.
+  `TODO`, `DONE`, and `WARN` use kana because VOICEVOX misreads
+  their lowercase forms.
 - Token-leading `!` (e.g. GitLab `MR !107`, `!42`, `!Important`) —
   stripped. The `!` there is a reference sigil, not an exclamation;
   without this the engine treats it as a sentence boundary and
