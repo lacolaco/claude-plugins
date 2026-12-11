@@ -73,9 +73,13 @@ adapter (hook stdin / skill arg)
   → resolve_speaker (lib/voice-context.sh; assigns a missing pan)
   → speak_text (lib/voice-context.sh)
   → say-response.py (stdin = text, env = speaker + session id)
-      ├── kill_previous_playback (preempt)
-      ├── clean()              # strip markdown
-      ├── split_into_chunks()  # paragraphs, sentences, then clauses if needed
+      ├── clean()              # strip Markdown
+      ├── kill_previous_playback + register_self
+      ├── prepare_chunks()     # split original up to 2,000 characters
+      │   └── if a Stop reply overflows either limit
+      │       ├── summarize_reply() → Claude Haiku
+      │       ├── usable summary → clean and split summary
+      │       └── failure → use truncated original
       ├── resolve_pan()        # sessions/<sid>/pan × PAN_RANGE
       ├── synth_worker  ──┐    (/synthesis → apply_pan: mono → stereo WAV)
       │                    ├── play_queue (FIFO)
@@ -93,7 +97,7 @@ in the background.
 
 | Adapter                              | Input contract                                  | Output                                       |
 | ------------------------------------ | ----------------------------------------------- | -------------------------------------------- |
-| `scripts/dispatch.sh`                | Stop / StopFailure hook stdin (JSON)            | speaks `last_assistant_message`              |
+| `scripts/dispatch.sh`                | Stop / StopFailure hook stdin (JSON)            | speaks `last_assistant_message` or its summary |
 | `scripts/notify-permission.sh`       | `Notification:permission_prompt` hook stdin     | speaks `${basename(cwd)}で承認待ちです。`    |
 | `skills/say/say.sh`                  | Bash tool argv (model-driven, synchronous)      | echoes argv[1] to stdout, then speaks it |
 | `scripts/session-on.sh` (special)    | `SessionStart` hook stdin                       | speaks "TTSを開始します。" (1st run only) + injects guidance via stdout |
@@ -414,8 +418,8 @@ paragraph, not two. Without this, the heading would render as its own
 heading is the last paragraph (no content follows), it is emitted
 on its own as a fallback. Regular paragraph breaks are preserved.
 
-Hard cap: `MAX_TEXT_LENGTH = 2000` chars after cleanup. Anything past
-that is truncated.
+Cleanup keeps the full result so playback can detect replies beyond
+`MAX_TEXT_LENGTH = 2000` characters.
 
 ### 7.2 Chunking (`split_into_chunks`)
 
@@ -439,16 +443,35 @@ Bounds:
 - When a later sentence exceeds the budget, split at the last
   `、` or `，` within it, then at the last space if there is no comma.
   Use a fixed-width slice only if neither boundary is available.
-- `MAX_CHUNKS = 8` — past this, chunks are dropped and a closing
-  `「以下、省略します。」` is appended so the user hears the cut
-  instead of an abrupt mid-sentence stop. Without this cap, a verbose
-  reply could play for over a minute with no easy way to interrupt.
+- `MAX_CHUNKS = 8` is the playback limit for content chunks. When
+  playback truncates the chunk list, it appends `「以下、省略します。」`.
 
 Speed adaptation: if `len(chunks) >= FAST_SPEED_CHUNK_THRESHOLD (4)`,
 all chunks are synthesized with `speedScale = FAST_SPEED_SCALE (1.2)`.
 Multi-paragraph answers get sped up so they don't drag.
 
-### 7.3 Synthesis tweaks
+### 7.3 Reply summaries
+
+The Stop and StopFailure adapter enables summarization. If the cleaned
+reply exceeds 2,000 characters or produces more than eight chunks, the
+core passes the original reply on stdin to `claude -p --model haiku`. The
+fixed system prompt asks for one short paragraph in plain spoken Japanese
+that preserves decisions, results, and questions for the listener.
+
+`--safe-mode` disables installed plugins, `disableAllHooks` disables
+configured hooks, `--tools ""` disables tools, and
+`--no-session-persistence` skips recording the summary session. The CLI
+inherits the user's authentication. The summary process belongs to the
+same playback process group, so a new utterance or session exit can
+cancel it while the CLI is running.
+
+A successful summary goes through the same cleanup and chunking. After
+a CLI failure, a 30-second timeout, or a summary that is empty after
+cleanup or exceeds either playback limit, the original is truncated at
+2,000 characters and then at eight chunks as before. Other adapters use
+the same truncation limits without calling Haiku.
+
+### 7.4 Synthesis tweaks
 
 - `prePhonemeLength = 0.5` — pads each chunk's leading silence so
   `afplay`'s device-open transient (especially on Bluetooth) lands
@@ -459,7 +482,7 @@ Multi-paragraph answers get sped up so they don't drag.
   one sentence than to leave the user wondering why nothing is being
   read.
 
-### 7.4 Playback volume
+### 7.5 Playback volume
 
 Every chunk is played via `afplay --volume <coefficient>`. The
 coefficient is resolved per chunk in `player_worker` via
@@ -479,7 +502,7 @@ writes it to the same file. The file is read per chunk rather than
 once per `say-response.py` process so an in-flight utterance picks
 up a volume change starting with its next chunk.
 
-### 7.5 Stereo panning
+### 7.6 Stereo panning
 
 VOICEVOX's `outputStereo` only duplicates the mono channel and `afplay`
 has no pan option, so `apply_pan()` places the voice in the plugin:
@@ -491,7 +514,7 @@ never clip. At centre each channel gets `cos(π/4) ≈ 0.707` of the mono
 signal, about 3 dB below the mono playback of 0.14.x. Input that is not
 mono 16-bit PCM is passed through unchanged. Only the standard library
 is used (`audioop` was removed in Python 3.13). The volume coefficient
-in §7.4 is still applied by `afplay` on top.
+in §7.5 is still applied by `afplay` on top.
 
 ## 8. Single-flight playback (per session)
 
@@ -521,9 +544,8 @@ Implementation uses POSIX process groups and a per-session pidfile:
    `PIDFILE = ~/.claude/session-tts/sessions/<session_id>/playback`.
 2. `kill_previous_playback()` reads `PIDFILE` and sends `SIGTERM` to
    the recorded process group (`os.killpg(pgid, signal.SIGTERM)`),
-   bringing down the previous python adapter and its `afplay` child
-   together. Errors (`ProcessLookupError`, `PermissionError`) mean
-   the slot is already free and are swallowed.
+   stopping the previous Python adapter and its Claude CLI or `afplay` child.
+   Missing or inaccessible process groups are ignored.
 3. `register_self()` calls `os.setpgrp()` (becoming a new
    process-group leader) and writes its PID to `PIDFILE`. The PID
    doubles as the new process-group leader id, so the next utterance
@@ -553,8 +575,8 @@ the model before the next response.
 | Event                                      | Adapter                       | async | Notes                                                                                  |
 | ------------------------------------------ | ----------------------------- | ----- | -------------------------------------------------------------------------------------- |
 | `SessionStart`                             | `session-on.sh`               | no    | voice rotation, instruction injection via stdout, self-backgrounded engine bootstrap   |
-| `Stop`                                     | `dispatch.sh`                 | yes   | normal turn end; speaks `last_assistant_message`                                       |
-| `StopFailure`                              | `dispatch.sh`                 | yes   | turn ended due to API error; speaks `last_assistant_message`                           |
+| `Stop`                                     | `dispatch.sh`                 | yes   | normal turn end; speaks the reply or summary                                           |
+| `StopFailure`                              | `dispatch.sh`                 | yes   | API error; speaks the reply or summary                                                 |
 | `Notification` matcher `permission_prompt` | `notify-permission.sh`        | yes   | tool needs approval; speaks workspace-aware Japanese phrase                            |
 | `PostToolUse` matcher `TodoWrite`          | `remind-say.sh todo`          | no    | does not speak; reminds the model to narrate the task transition                       |
 | `PreToolUse` matcher `Monitor`             | `remind-say.sh monitor`       | no    | does not speak; reminds the model to narrate what is being monitored and why           |
