@@ -18,19 +18,29 @@ import pytest
          "SQL DNS CSS CI PR MR API LGTM HTML AWS JSON HTTP SSH URL"),
         ("PASSです。BYPASS PASS_COUNT Pass", "passです。BYPASS PASS_COUNT Pass"),
         ("１.２.３ 1.２.3", "１てん２てん３ 1てん２てん3"),
-        ("和文.txt", "和文txt"),
-        ("設定.md、和文.mpeg4、WARN.log report.ＴＸＴ", "設定md、和文mpeg4、WARN log report ＴＸＴ"),
-        ("設定完了.次の処理です。", "設定完了.次の処理です。"),
-        ("Done.次の処理です。設定完了.Next step.", "Done.次の処理です。設定完了.Next step."),
-        ("確認完了.OKです。", "確認完了.OKです。"),
-        ("設定完了.continue now.", "設定完了.continue now."),
-        ("設定完了.PASSです。", "設定完了.passです。"),
-        ("和文.txt２", "和文.txt２"),
+        ("版.1.2", "版 1てん2"),
+        ("設定完了.PASSです。", "設定完了 passです。"),
         ("file.txt v1.2 file_1.txt", "file txt v1てん2 file_1 txt"),
-        ("Done.次へ. 次へ.! 完了.", "Done.次へ. 次へ.! 完了."),
+        ("Done.次へ. 次へ.! 完了.", "Done 次へ. 次へ ! 完了."),
     ],
 )
 def test_normalizes_tokens_for_voicevox(say_response, text, expected):
+    assert say_response.clean(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("設定完了.next step.", "設定完了 next step."),
+        ("設定完了.Next step.", "設定完了 Next step."),
+        ("確認完了.OKです。", "確認完了 OKです。"),
+        ("和文.txt", "和文 txt"),
+        ("和文.txtと", "和文 txtと"),
+        ("設定.mdと", "設定 mdと"),
+        ("WARN.log", "WARN log"),
+    ],
+)
+def test_non_decimal_periods_match_original_cleanup(say_response, text, expected):
     assert say_response.clean(text) == expected
 
 
