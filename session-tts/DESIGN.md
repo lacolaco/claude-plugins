@@ -373,18 +373,18 @@ Stripped:
 - Decorative dash runs of 2+ from `―—–─━` (e.g. ` Insight ―――`,
   `━━━ section ━━━`) — collapsed to a single space. A lone `—` / `–`
   is left alone so it can still function as prose punctuation.
-- Inline `.`, `-`, and `/` between ASCII letters become spaces to
-  avoid pauses inside tokens such as `say.sh` and `scripts/regen-home`.
-  A period between digits becomes `てん`, as in `0.7.3` and
-  `127.0.0.1`. Other periods between ASCII word characters become
-  `ドット`. Periods adjacent to non-ASCII text keep their sentence
-  boundary. Between other word characters, `-` and `/` become
-  `ハイフン` and `スラッシュ` because VOICEVOX can pause at a
-  space next to digits or Japanese text.
-- All-uppercase ASCII words become lowercase for word pronunciation.
-  Acronyms such as `CI`, `PR`, and `API` retain uppercase spelling.
-  `TODO`, `DONE`, and `WARN` use kana because VOICEVOX misreads
-  their lowercase forms.
+- A period before an ASCII or full-width Latin letter or digit is
+  an inline separator. Between digits it becomes `てん`. After other
+  non-ASCII characters it is removed, since a space after Japanese text
+  can produce a pause. Otherwise it becomes a space. Periods before
+  Japanese characters, whitespace, punctuation, or the end of the text
+  are preserved.
+- Inline `-` and `/` between ASCII letters become spaces. Between
+  other word characters they become `ハイフン` and `スラッシュ`.
+- Verified uppercase status words such as `PASS`, `FAILED`, and
+  `RUNNING` become lowercase for word pronunciation. Other uppercase
+  words, including acronyms and the misread lowercase candidates
+  `TODO`, `DONE`, and `WARN`, keep their original spelling.
 - Token-leading `!` (e.g. GitLab `MR !107`, `!42`, `!Important`) —
   stripped. The `!` there is a reference sigil, not an exclamation;
   without this the engine treats it as a sentence boundary and

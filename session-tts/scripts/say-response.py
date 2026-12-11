@@ -166,25 +166,15 @@ PIDFILE = (
 
 # --- text cleanup ----------------------------------------------------------
 
-_SPELLED_ACRONYMS = {
-    "API", "AWS", "CI", "CLI", "CPU", "GPU", "HTML", "HTTP", "JSON",
-    "LGTM", "MR", "PR", "SDK", "SSH", "URL", "XML", "YAML",
-}
-# These lowercase spellings still produce the wrong reading in VOICEVOX.
-_KANA_READINGS = {
-    "TODO": "トゥードゥー",
-    "DONE": "ダン",
-    "WARN": "ウォーン",
-}
-_ALL_CAPS_TOKEN = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}(?![A-Za-z0-9_])")
+_STATUS_WORDS = (
+    "PASS", "FAIL", "FAILED", "PASSED", "SKIP", "SKIPPED", "ERROR",
+    "WARNING", "RUNNING", "BUILD", "READY", "SUCCESS", "PENDING",
+)
+_STATUS_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_WORDS) + r")(?![A-Za-z0-9_])"
+)
+_PERIOD_BEFORE_ALNUM = r"\.(?=[A-Za-z0-9Ａ-Ｚａ-ｚ０-９])"
 _SEPARATOR_READINGS = {"-": "ハイフン", "/": "スラッシュ"}
-
-
-def _read_all_caps(match: re.Match[str]) -> str:
-    token = match[0]
-    if token in _SPELLED_ACRONYMS:
-        return token
-    return _KANA_READINGS.get(token, token.lower())
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -207,12 +197,12 @@ def _strip_inline_markdown(text: str) -> str:
     #     ends up directly adjacent to whatever clause break clean() inserted,
     #     instead of being left with a dangling space before the punctuation.
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
-    # VOICEVOX pauses at separators inside tokens. It also pauses at spaces
-    # next to numbers and between some Japanese words.
-    text = _ALL_CAPS_TOKEN.sub(_read_all_caps, text)
-    text = re.sub(r"(?<=[0-9])\.(?=[0-9])", "てん", text)
-    text = re.sub(r"(?<=[A-Za-z])[./-](?=[A-Za-z])", " ", text)
-    text = re.sub(r"(?<=[A-Za-z0-9_])\.(?=[A-Za-z0-9_])", "ドット", text)
+    text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
+    text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
+    # A space after Japanese text can produce the same pause as a period.
+    text = re.sub(r"(?<=[^\x00-\x7f])" + _PERIOD_BEFORE_ALNUM, "", text)
+    text = re.sub(_PERIOD_BEFORE_ALNUM, " ", text)
+    text = re.sub(r"(?<=[A-Za-z])[/-](?=[A-Za-z])", " ", text)
     text = re.sub(r"(?<=\w)[/-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
