@@ -50,7 +50,7 @@ class TestInlinePeriod:
         "src,expected",
         [
             ("say.sh", "say sh"),
-            ("src/foo.tsx", "src foo tsx"),
+            ("src/foo.tsx", "src/foo tsx"),
             ("version 0.7.3", "version 0てん7てん3"),
             ("127.0.0.1", "127てん0てん0てん1"),
         ],

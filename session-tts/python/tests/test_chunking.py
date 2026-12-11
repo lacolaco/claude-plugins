@@ -152,7 +152,7 @@ class TestIntegratedPipeline:
         assert "(draft)。" in cleaned
         assert "https://" not in cleaned
         assert "MR 108" in cleaned and "MR !108" not in cleaned
-        assert "validate check sh" in cleaned
+        assert "validate-check sh" in cleaned
 
         chunks = say_response.split_into_chunks(cleaned)
         # Word boundaries preserved: `consumer invariant` must stay split

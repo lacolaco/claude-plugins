@@ -377,8 +377,6 @@ Stripped:
   `0.15.1` and `１.２.３`. Any other period followed by a non-whitespace
   character becomes a space. Periods followed by whitespace or at the
   end of the text are preserved.
-- Inline `-` and `/` between ASCII letters become spaces. Between
-  other word characters they become `ハイフン` and `スラッシュ`.
 - Verified uppercase status words such as `PASS`, `FAILED`, and
   `RUNNING` become lowercase for word pronunciation. Other uppercase
   words, including acronyms and the misread lowercase candidates

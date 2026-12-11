@@ -173,7 +173,6 @@ _STATUS_WORDS = (
 _STATUS_TOKEN = re.compile(
     r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_WORDS) + r")(?![A-Za-z0-9_])"
 )
-_SEPARATOR_READINGS = {"-": "ハイフン", "/": "スラッシュ"}
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -199,8 +198,6 @@ def _strip_inline_markdown(text: str) -> str:
     text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
     text = re.sub(r"\.(?=\S)", " ", text)
     text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
-    text = re.sub(r"(?<=[A-Za-z])[/-](?=[A-Za-z])", " ", text)
-    text = re.sub(r"(?<=\w)[/-](?=\w)", lambda m: _SEPARATOR_READINGS[m[0]], text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
     # it as a sentence boundary and insert a pause between the sigil

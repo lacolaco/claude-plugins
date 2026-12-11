@@ -7,10 +7,9 @@ import pytest
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("`setup.sh` と `scripts/regen-home`。", "setup sh と scripts regen home。"),
+        ("`setup.sh` と `scripts/regen-home`。", "setup sh と scripts/regen-home。"),
         ("v0.15.1 / 127.0.0.1", "v0てん15てん1 / 127てん0てん0てん1"),
-        ("build-42 4/5 abc.2", "buildハイフン42 4スラッシュ5 abc 2"),
-        ("日本語/英語", "日本語スラッシュ英語"),
+        ("build-42 4/5 abc.2", "build-42 4/5 abc 2"),
         ("PASS FAIL FAILED PASSED SKIP SKIPPED ERROR", "pass fail failed passed skip skipped error"),
         ("WARNING RUNNING BUILD READY SUCCESS PENDING", "warning running build ready success pending"),
         ("TODO DONE WARN", "TODO DONE WARN"),
@@ -42,6 +41,11 @@ def test_normalizes_tokens_for_voicevox(say_response, text, expected):
 )
 def test_non_decimal_periods_match_original_cleanup(say_response, text, expected):
     assert say_response.clean(text) == expected
+
+
+@pytest.mark.parametrize("text", ["上/下から選べます。", "yes/no", "re-enterしてください。"])
+def test_hyphens_and_slashes_match_original_cleanup(say_response, text):
+    assert say_response.clean(text) == text
 
 
 class TestParagraphHandling:
