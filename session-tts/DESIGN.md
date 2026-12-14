@@ -577,7 +577,7 @@ the model before the next response.
 | ------------------------------------------ | ----------------------------- | ----- | -------------------------------------------------------------------------------------- |
 | `SessionStart`                             | `session-on.sh`               | no    | voice rotation, instruction injection via stdout, self-backgrounded engine bootstrap   |
 | `Stop`                                     | `dispatch.sh`                 | yes   | normal turn end; speaks the reply or summary; syncs the Orca chat title prefix         |
-| `StopFailure`                              | `dispatch.sh`                 | yes   | API error; speaks the reply or summary                                                 |
+| `StopFailure`                              | `dispatch.sh`                 | yes   | API error; speaks the reply or summary; syncs the Orca chat title prefix              |
 | `Notification` matcher `permission_prompt` | `notify-permission.sh`        | yes   | tool needs approval; speaks workspace-aware Japanese phrase                            |
 | `PostToolUse` matcher `TodoWrite`          | `remind-say.sh todo`          | no    | does not speak; reminds the model to narrate the task transition                       |
 | `PreToolUse` matcher `Monitor`             | `remind-say.sh monitor`       | no    | does not speak; reminds the model to narrate what is being monitored and why           |
