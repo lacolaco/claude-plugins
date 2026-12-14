@@ -45,7 +45,8 @@ session-tts/
 │   ├── notify-permission.sh       # Notification:permission_prompt adapter
 │   ├── remind-say.sh              # Reminder adapter for PostToolUse:TodoWrite, PreToolUse:Monitor, PreToolUse:Agent, UserPromptSubmit (trigger passed as argv[1])
 │   ├── say-response.py            # CORE: text → audio
-│   └── lib/voice-context.sh       # voice table + shared ensure_speaker / ensure_pan / resolve_speaker / speak_text helpers
+│   ├── lib/voice-context.sh       # voice table + shared ensure_speaker / ensure_pan / resolve_speaker / voice_name / speak_text helpers
+│   └── lib/orca-title.sh          # sync_orca_title: voice-name prefix on the Orca chat title
 ├── python/
 │   ├── pyproject.toml             # uv-managed runtime (httpx, py7zr)
 │   └── setup_engine.py            # engine install / migration / start
@@ -97,7 +98,7 @@ in the background.
 
 | Adapter                              | Input contract                                  | Output                                       |
 | ------------------------------------ | ----------------------------------------------- | -------------------------------------------- |
-| `scripts/dispatch.sh`                | Stop / StopFailure hook stdin (JSON)            | speaks `last_assistant_message` or its summary |
+| `scripts/dispatch.sh`                | Stop / StopFailure hook stdin (JSON)            | speaks `last_assistant_message` or its summary; in an Orca chat, sets the `[<voice name>] ` title prefix alongside playback |
 | `scripts/notify-permission.sh`       | `Notification:permission_prompt` hook stdin     | speaks `${basename(cwd)}で承認待ちです。`    |
 | `skills/say/say.sh`                  | Bash tool argv (model-driven, synchronous)      | echoes argv[1] to stdout, then speaks it |
 | `scripts/session-on.sh` (special)    | `SessionStart` hook stdin                       | speaks "TTSを開始します。" (1st run only) + injects guidance via stdout |
@@ -575,8 +576,8 @@ the model before the next response.
 | Event                                      | Adapter                       | async | Notes                                                                                  |
 | ------------------------------------------ | ----------------------------- | ----- | -------------------------------------------------------------------------------------- |
 | `SessionStart`                             | `session-on.sh`               | no    | voice rotation, instruction injection via stdout, self-backgrounded engine bootstrap   |
-| `Stop`                                     | `dispatch.sh`                 | yes   | normal turn end; speaks the reply or summary                                           |
-| `StopFailure`                              | `dispatch.sh`                 | yes   | API error; speaks the reply or summary                                                 |
+| `Stop`                                     | `dispatch.sh`                 | yes   | normal turn end; speaks the reply or summary; syncs the Orca chat title prefix         |
+| `StopFailure`                              | `dispatch.sh`                 | yes   | API error; speaks the reply or summary; syncs the Orca chat title prefix              |
 | `Notification` matcher `permission_prompt` | `notify-permission.sh`        | yes   | tool needs approval; speaks workspace-aware Japanese phrase                            |
 | `PostToolUse` matcher `TodoWrite`          | `remind-say.sh todo`          | no    | does not speak; reminds the model to narrate the task transition                       |
 | `PreToolUse` matcher `Monitor`             | `remind-say.sh monitor`       | no    | does not speak; reminds the model to narrate what is being monitored and why           |

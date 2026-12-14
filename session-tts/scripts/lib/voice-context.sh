@@ -42,6 +42,14 @@ SESSION_TTS_VOICE_IDS=(
   14   # 冥鳴ひまり
   108  # 東北きりたん
 )
+# Character names, in the same order as SESSION_TTS_VOICE_IDS.
+SESSION_TTS_VOICE_NAMES=(
+  ずんだもん
+  四国めたん
+  春日部つむぎ
+  冥鳴ひまり
+  東北きりたん
+)
 
 ensure_pan() {
   local pan_file="$HOME/.claude/session-tts/sessions/$1/pan"
@@ -98,6 +106,20 @@ resolve_speaker() {
   ensure_speaker "$session_id" || true
 
   cat "$session_dir/speaker"
+}
+
+# voice_name <speaker_id>
+#   Prints the character name of a SESSION_TTS_VOICE_IDS entry. Returns 1
+#   for any other id.
+voice_name() {
+  local i
+  for i in "${!SESSION_TTS_VOICE_IDS[@]}"; do
+    if [ "${SESSION_TTS_VOICE_IDS[$i]}" = "$1" ]; then
+      printf '%s' "${SESSION_TTS_VOICE_NAMES[$i]}"
+      return 0
+    fi
+  done
+  return 1
 }
 
 _voice_context_plugin_root() {
