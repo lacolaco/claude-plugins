@@ -360,8 +360,9 @@ idempotent steps:
    under another UUID is left untouched. Because the engine matches a
    surface at the start of a longer token and spells the rest letter by
    letter, the plural of each alphabetic entry and a few verb forms are
-   registered too, and `clean()` drops the apostrophe of a possessive `'s`
-   after a lowercase letter or a word of four or more capitals. This runs on every setup; when
+   registered too. A possessive `'s` cannot be
+   registered (the engine never matches an apostrophe inside a surface),
+   so it reads as the entry plus a spelled-out S, the same as before. This runs on every setup; when
    nothing differs it costs one `GET /user_dict`.
 
 Typical re-runs hit only the first half of step 3 (a sub-100 ms

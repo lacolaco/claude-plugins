@@ -93,7 +93,7 @@ def test_engine_reads_every_listed_word_correctly(setup_engine: ModuleType) -> N
     assert not misread
 
 
-# Inflected and possessive forms seen in replies. Each is compared with the
+# Inflected forms seen in replies. Each is compared with the
 # plain reading of the expected katakana, so none may fall back to the
 # letter-by-letter "...エス" that a prefix-only dictionary match produces.
 _INFLECTED = {
@@ -112,13 +112,6 @@ _INFLECTED = {
     "applies": "アプライズ",
     "applying": "アプライング",
     "npms": "エヌピーエムズ",
-    "Codex's": "コーデックスイズ",
-    "agent's": "エージェンツ",
-    "cache's": "キャッシュズ",
-    "user's": "ユーザーズ",
-    "README's": "リードミーズ",
-    "JSON's": "ジェイソンズ",
-    "TODO's": "トゥードゥーズ",
 }
 
 

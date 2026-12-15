@@ -123,8 +123,9 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
 # token and spells the unmatched rest letter by letter ("agents" would be
 # エージェント + エス). Inflected forms that appear in replies are therefore
 # registered explicitly: the plural of every alphabetic entry plus the
-# verb forms below. (Possessives are handled in say-response.py, because
-# the engine never matches an apostrophe inside a surface.) A reading here overrides the generated one.
+# verb forms below. Possessives are not registered: the engine never
+# matches an apostrophe inside a surface, so "agent's" reads as the entry
+# plus a spelled-out S, the same as on main. A reading here overrides the generated one.
 INFLECTION_OVERRIDES: dict[str, str] = {
     "agents": "エージェンツ",
     "subagents": "サブエージェンツ",
