@@ -11,7 +11,6 @@ import pytest
 
 _PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 _SESSION_ON = _PLUGIN_ROOT / "scripts" / "session-on.sh"
-_SESSION_END = _PLUGIN_ROOT / "scripts" / "session-end.sh"
 _TTS_SH = _PLUGIN_ROOT / "skills" / "tts" / "tts.sh"
 _SAY_SH = _PLUGIN_ROOT / "skills" / "say" / "say.sh"
 
@@ -39,6 +38,7 @@ def env(tmp_path: Path) -> dict[str, str]:
     e["PATH"] = f"{bin_dir}:{e['PATH']}"
     e["CLAUDE_PLUGIN_ROOT"] = str(_PLUGIN_ROOT)
     e.pop("SESSION_TTS_ENABLED", None)
+    e.pop("ORCA_AGENT_SESSION_ID", None)
     return e
 
 
@@ -64,15 +64,6 @@ def _session_start(
     )
     assert r.returncode == 0, r.stderr
     return r.stdout
-
-
-def _session_end(env: dict[str, str], sid: str, reason: str) -> None:
-    r = subprocess.run(
-        ["bash", str(_SESSION_END)],
-        input=json.dumps({"session_id": sid, "reason": reason}),
-        env=env, capture_output=True, text=True, check=False,
-    )
-    assert r.returncode == 0, r.stderr
 
 
 def _tts(env: dict[str, str], sid: str, action: str) -> subprocess.CompletedProcess[str]:
@@ -154,7 +145,6 @@ def test_clear_carries_state_to_new_session(env: dict[str, str], default: str, a
     pan = _pan(env, "before")
     assert pan is not None
 
-    _session_end(env, "before", reason="clear")
     context = _session_start(env, "after", source="clear")
 
     assert _speaker(env, "after") == _speaker(env, "before") == _ROTATION[0]
@@ -165,18 +155,43 @@ def test_clear_carries_state_to_new_session(env: dict[str, str], default: str, a
     else:
         assert context == ""
 
-    # With no new clear handoff, a different session uses the default.
-    _session_start(env, "orphan", source="clear")
-    assert _speaker(env, "orphan") == (_ROTATION[1] if default == "1" else None)
+    # A new process of the same terminal reports startup, not clear, and uses the default.
+    _session_start(env, "fresh")
+    assert _speaker(env, "fresh") == (_ROTATION[1] if default == "1" else None)
 
 
 def test_clear_carries_silence_without_assigning_a_voice(env: dict[str, str]) -> None:
     _session_start(env, "before", enabled="0")
-    _session_end(env, "before", reason="clear")
 
     assert _session_start(env, "after", enabled="1", source="clear") == ""
     assert _tts(env, "after", "status").stdout.strip() == "Claude TTS (this session): OFF"
     assert _speaker(env, "after") is None
+
+
+@pytest.mark.parametrize(("default", "action"), [("0", "on"), ("1", "off")])
+def test_orca_chat_clear_carries_state_across_startup(
+    env: dict[str, str], default: str, action: str,
+) -> None:
+    # Orca runs /clear in a chat as a new Claude process: SessionStart reports
+    # source=startup and the parent PID changes, but ORCA_AGENT_SESSION_ID stays.
+    env["SESSION_TTS_ENABLED"] = default
+    env["ORCA_AGENT_SESSION_ID"] = "chat-1"
+    _session_start(env, "before")
+    r = _tts(env, "before", action)
+    assert r.returncode == 0, r.stderr
+    pan = _pan(env, "before")
+
+    context = _session_start(env, "after", source="startup")
+
+    assert _speaker(env, "after") == _ROTATION[0]
+    assert _pan(env, "after") == pan
+    assert _tts(env, "after", "status").stdout.strip() == f"Claude TTS (this session): {action.upper()}"
+    assert ("TTS is enabled for this session" in context) == (action == "on")
+
+    # Another Orca chat does not inherit it.
+    env["ORCA_AGENT_SESSION_ID"] = "chat-2"
+    _session_start(env, "other")
+    assert _speaker(env, "other") == (_ROTATION[1] if default == "1" else None)
 
 
 def test_late_activation_assigns_voice(env: dict[str, str]) -> None:
