@@ -35,26 +35,43 @@ source=$(printf '%s' "$input" | jq -r '.source // empty')
 # carries state there. Elsewhere /clear stays in one process, so the parent
 # PID (shared because the hook command uses exec) is the key and only
 # source=clear carries state.
-if [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then
-  chain_file="$data_dir/chain-orca-$ORCA_AGENT_SESSION_ID"
-  carry=1
+#
+# Only a top-level Claude process takes part. A Claude process started inside
+# another one (for example `claude -p` from the Bash tool) inherits the
+# parent's environment, including ORCA_AGENT_SESSION_ID, and CLAUDECODE, which
+# Claude Code sets for its children. A top-level process has no CLAUDECODE in
+# the environment it started with, so the initial environment of the hook's
+# parent (the Claude process) tells the two apart. A nested process neither
+# reads nor writes the chain.
+if ps eww -o command= -p "$PPID" 2>/dev/null | tr ' ' '\n' | grep -q '^CLAUDECODE='; then
+  nested=1
 else
-  chain_file="$data_dir/chain-pid-$PPID"
-  carry=0
-  [ "$source" = "clear" ] && carry=1
+  nested=0
 fi
-previous_session_id=$(cat "$chain_file" 2>/dev/null || true)
-mkdir -p "$data_dir"
-printf '%s\n' "$session_id" > "$chain_file"
-if [ "$carry" = "1" ] && [ -n "$previous_session_id" ] && [ "$previous_session_id" != "$session_id" ] &&
-   [ ! -e "$session_dir/speaker" ] && [ ! -e "$session_dir/silenced" ]; then
-  previous_session_dir="$data_dir/sessions/$previous_session_id"
-  mkdir -p "$session_dir"
-  for state in silenced pan speaker; do
-    if [ -f "$previous_session_dir/$state" ]; then
-      cp "$previous_session_dir/$state" "$session_dir/$state"
-    fi
-  done
+if [ "$nested" = "1" ]; then
+  :
+else
+  if [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then
+    chain_file="$data_dir/chain-orca-$ORCA_AGENT_SESSION_ID"
+    carry=1
+  else
+    chain_file="$data_dir/chain-pid-$PPID"
+    carry=0
+    [ "$source" = "clear" ] && carry=1
+  fi
+  previous_session_id=$(cat "$chain_file" 2>/dev/null || true)
+  mkdir -p "$data_dir"
+  printf '%s\n' "$session_id" > "$chain_file"
+  if [ "$carry" = "1" ] && [ -n "$previous_session_id" ] && [ "$previous_session_id" != "$session_id" ] &&
+     [ ! -e "$session_dir/speaker" ] && [ ! -e "$session_dir/silenced" ]; then
+    previous_session_dir="$data_dir/sessions/$previous_session_id"
+    mkdir -p "$session_dir"
+    for state in silenced pan speaker; do
+      if [ -f "$previous_session_dir/$state" ]; then
+        cp "$previous_session_dir/$state" "$session_dir/$state"
+      fi
+    done
+  fi
 fi
 
 # Silenced sessions skip initialization and narration context.

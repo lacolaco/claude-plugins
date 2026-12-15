@@ -33,7 +33,19 @@ def env(tmp_path: Path) -> dict[str, str]:
         "cat > /dev/null\n"
     )
     stub.chmod(0o755)
+    # The hook asks `ps eww` for the initial environment of its parent (the
+    # Claude process). Under test that parent is pytest, whose environment
+    # depends on where pytest runs, so a stub answers instead:
+    # FAKE_PS_NESTED=1 reports a Claude process that was started inside another.
+    ps = bin_dir / "ps"
+    ps.write_text(
+        "#!/bin/bash\n"
+        'if [ "$FAKE_PS_NESTED" = "1" ]; then echo "claude -p PATH=/bin CLAUDECODE=1 HOME=/h";\n'
+        'else echo "claude PATH=/bin HOME=/h"; fi\n'
+    )
+    ps.chmod(0o755)
     e = dict(os.environ)
+    e.pop("FAKE_PS_NESTED", None)
     e["HOME"] = str(home)
     e["PATH"] = f"{bin_dir}:{e['PATH']}"
     e["CLAUDE_PLUGIN_ROOT"] = str(_PLUGIN_ROOT)
@@ -192,6 +204,49 @@ def test_orca_chat_clear_carries_state_across_startup(
     env["ORCA_AGENT_SESSION_ID"] = "chat-2"
     _session_start(env, "other")
     assert _speaker(env, "other") == (_ROTATION[1] if default == "1" else None)
+
+
+def test_nested_claude_does_not_copy_state_or_speak(env: dict[str, str]) -> None:
+    # F1: `claude -p` run from the lead's Bash tool inherits ORCA_AGENT_SESSION_ID.
+    env["SESSION_TTS_ENABLED"] = "1"
+    env["ORCA_AGENT_SESSION_ID"] = "chat-1"
+    _session_start(env, "lead")
+    pan = _pan(env, "lead")
+
+    env["FAKE_PS_NESTED"] = "1"
+    context = _session_start(env, "nested", enabled="0")
+
+    assert _speaker(env, "nested") is None
+    assert _pan(env, "nested") is None
+    assert "TTS is enabled for this session" not in context
+    assert _tts(env, "nested", "status").stdout.strip() == "Claude TTS (this session): OFF"
+    assert _pan(env, "lead") == pan
+
+
+def test_nested_claude_does_not_become_the_chain_entry(env: dict[str, str]) -> None:
+    # F2: a nested run started before the lead turns TTS off must not take over the
+    # chain, so the next top-level start (Orca UI /clear) carries the lead's state.
+    env["SESSION_TTS_ENABLED"] = "1"
+    env["ORCA_AGENT_SESSION_ID"] = "chat-1"
+    _session_start(env, "lead")
+
+    env["FAKE_PS_NESTED"] = "1"
+    _session_start(env, "nested", enabled="1")
+    del env["FAKE_PS_NESTED"]
+    assert _tts(env, "lead", "off").returncode == 0
+
+    _session_start(env, "after-clear", source="startup")
+    assert _tts(env, "after-clear", "status").stdout.strip() == "Claude TTS (this session): OFF"
+
+
+def test_nested_claude_without_orca_does_not_use_pid_chain(env: dict[str, str]) -> None:
+    env["SESSION_TTS_ENABLED"] = "1"
+    _session_start(env, "lead")
+    env["FAKE_PS_NESTED"] = "1"
+    _session_start(env, "nested", enabled="1")
+    assert not list(_data_dir(env).glob("chain-pid-*")) or (
+        (next(_data_dir(env).glob("chain-pid-*"))).read_text().strip() == "lead"
+    )
 
 
 def test_late_activation_assigns_voice(env: dict[str, str]) -> None:

@@ -286,9 +286,14 @@ Orca chat carries state for every source; a PID key carries it only for
 source `clear`, because a PID can be reused by an unrelated process. When
 the new session has neither `speaker` nor `silenced`, `silenced`, `pan`, and
 `speaker` are copied from the previous session before the initial default
-applies. The old session retains its state if resumed later. A hook-enabled
-Claude process nested in an Orca chat inherits `ORCA_AGENT_SESSION_ID`, so it
-would take over the chat's chain entry and state.
+applies. The old session retains its state if resumed later. Only a top-level Claude
+process reads or writes the chain. A Claude process started inside another one
+(for example `claude -p` run from the Bash tool) inherits
+`ORCA_AGENT_SESSION_ID`, so the hook checks the initial environment of its
+parent, the Claude process, with `ps eww`. Claude Code sets `CLAUDECODE` for its
+children, so a nested process has it and a top-level one does not. A nested
+process skips the chain entirely: it copies no state and does not become the
+entry that a later `/clear` reads.
 
 ```mermaid
 flowchart LR
