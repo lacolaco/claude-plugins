@@ -5,7 +5,7 @@
 #   1. Set the initial state from SESSION_TTS_ENABLED. A session that
 #      starts silenced (0/false/no) gets no voice until /session-tts:tts on.
 #      Later SessionStart events use the recorded state, including
-#      state copied to the new session ID after /clear.
+#      state carried to the new session ID after /clear.
 #   2. Assign a voice to this session (rotating through the configured
 #      voices, see ensure_speaker). The assignment lives at
 #      sessions/$session_id/speaker; once written it is kept across re-fires
@@ -28,12 +28,41 @@ data_dir="$HOME/.claude/session-tts"
 session_dir="$data_dir/sessions/$session_id"
 source=$(printf '%s' "$input" | jq -r '.source // empty')
 
-# Both hook commands use exec, so PPID is shared across /clear.
-clear_handoff="$data_dir/clear-$PPID"
-if [ -f "$clear_handoff" ]; then
-  previous_session_id=$(cat "$clear_handoff")
-  rm -f "$clear_handoff"
-  if [ "$source" = "clear" ] && [ "$previous_session_id" != "$session_id" ] &&
+# Carry the state of the previous session of the same conversation. Each
+# SessionStart records its ID under a conversation key and reads the ID the
+# key held before. An Orca chat runs /clear as a new Claude process that
+# reports source=startup, but keeps ORCA_AGENT_SESSION_ID, so every source
+# carries state there. Elsewhere /clear stays in one process, so the parent
+# PID (shared because the hook command uses exec) is the key and only
+# source=clear carries state.
+#
+# Only a top-level Claude process takes part. A Claude process started inside
+# another one (for example `claude -p` from the Bash tool) inherits the
+# parent's environment, including ORCA_AGENT_SESSION_ID, and CLAUDECODE, which
+# Claude Code sets for its children. A top-level process has no CLAUDECODE in
+# the environment it started with, so the initial environment of the hook's
+# parent (the Claude process) tells the two apart. A nested process neither
+# reads nor writes the chain.
+if ps eww -o command= -p "$PPID" 2>/dev/null | tr ' ' '\n' | grep -q '^CLAUDECODE='; then
+  nested=1
+else
+  nested=0
+fi
+if [ "$nested" = "1" ]; then
+  :
+else
+  if [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then
+    chain_file="$data_dir/chain-orca-$ORCA_AGENT_SESSION_ID"
+    carry=1
+  else
+    chain_file="$data_dir/chain-pid-$PPID"
+    carry=0
+    [ "$source" = "clear" ] && carry=1
+  fi
+  previous_session_id=$(cat "$chain_file" 2>/dev/null || true)
+  mkdir -p "$data_dir"
+  printf '%s\n' "$session_id" > "$chain_file"
+  if [ "$carry" = "1" ] && [ -n "$previous_session_id" ] && [ "$previous_session_id" != "$session_id" ] &&
      [ ! -e "$session_dir/speaker" ] && [ ! -e "$session_dir/silenced" ]; then
     previous_session_dir="$data_dir/sessions/$previous_session_id"
     mkdir -p "$session_dir"

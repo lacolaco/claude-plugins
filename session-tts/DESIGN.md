@@ -185,7 +185,8 @@ State is keyed by user, not by repo, so all sessions share the engine
 ├── setup.log                     # SessionStart background bootstrap log
 ├── index                         # voice rotation cursor (0..len(VOICE_IDS)-1)
 ├── volume                        # user-wide afplay --volume coefficient (0.0..1.0); absent or invalid → default 0.8
-├── clear-<claude_pid>            # old session ID awaiting the matching /clear start
+├── chain-orca-<orca_session_id>  # last session ID started in that Orca chat
+├── chain-pid-<claude_pid>        # last session ID started by that Claude Code process
 └── sessions/
     └── <session_id>/             # per-session directory (all state colocated)
         ├── speaker               # assigned speaker_id (style_id)
@@ -264,7 +265,7 @@ Predictability: if you open five sessions back-to-back, you get all
 five different voices in order. With a hash you might collide.
 
 Only sessions that become active take a slot. After checking for a
-`/clear` handoff, if the session has neither `speaker` nor `silenced`, `session-on.sh` applies
+carried-over state, if the session has neither `speaker` nor `silenced`, `session-on.sh` applies
 `SESSION_TTS_ENABLED` before calling `ensure_speaker`. A session that
 starts silenced creates `silenced` and exits without a voice. It gets a
 voice from `ensure_speaker` when activated via `/session-tts:tts on`.
@@ -274,18 +275,31 @@ voice assignment. For an active session, `ensure_speaker` keeps the
 valid id and `newly_assigned` skips the "TTSを開始します。" announcement.
 The hook injects the narration context again.
 
-`/clear` can start a conversation with a new session ID. Both hook
-commands use `exec`, so their parent PID identifies the same Claude Code
-process across the two events. `SessionEnd` records the old ID for that
-PID. `SessionStart` removes the record and, for source `clear`, copies
-`silenced`, `pan`, and `speaker` into the new session before applying the
-initial default. The old session retains its state if resumed later.
+`/clear` can start a conversation with a new session ID. Every
+`SessionStart` records its ID in `chain-<key>` and reads the ID the file
+held before. The key is `orca-$ORCA_AGENT_SESSION_ID` inside an Orca chat,
+whose `/clear` (run from the Orca UI) starts a new Claude Code process that
+reports source `startup` while the Orca session ID stays the same. Elsewhere
+the key is `pid-$PPID`: `/clear` stays in one process and the hook command
+uses `exec`, so the parent PID is shared by the old and new session. An
+Orca chat carries state for every source; a PID key carries it only for
+source `clear`, because a PID can be reused by an unrelated process. When
+the new session has neither `speaker` nor `silenced`, `silenced`, `pan`, and
+`speaker` are copied from the previous session before the initial default
+applies. The old session retains its state if resumed later. Only a top-level Claude
+process reads or writes the chain. A Claude process started inside another one
+(for example `claude -p` run from the Bash tool) inherits
+`ORCA_AGENT_SESSION_ID`, so the hook checks the initial environment of its
+parent, the Claude process, with `ps eww`. Claude Code sets `CLAUDECODE` for its
+children, so a nested process has it and a top-level one does not. A nested
+process skips the chain entirely: it copies no state and does not become the
+entry that a later `/clear` reads.
 
 ```mermaid
 flowchart LR
-    End["SessionEnd (clear, old ID)"] --> Record["Record old ID under Claude Code PID"]
-    Record --> Start["SessionStart (clear, new ID)"]
-    Start --> Restore["Consume record and copy TTS state"]
+    Old["SessionStart (old ID)"] --> Record["chain-key = old ID"]
+    Record --> Start["SessionStart (new ID, same key)"]
+    Start --> Restore["Read old ID, copy TTS state, chain-key = new ID"]
 ```
 
 `resolve_speaker` also calls `ensure_speaker` for an active session, so
@@ -773,7 +787,7 @@ the hook adapters.
   (`killpg` no-ops, temp files are unlinked after `afplay` per
   chunk). Other sessions are unaffected.
 - **Hook re-entrancy.** `SessionStart` may fire many times with the same
-  ID on resume and compact. The `/clear` handoff preserves state when the
+  ID on resume and compact. The conversation chain preserves state when the
   ID changes. `ensure_speaker` keeps a valid voice and `ensure_pan` keeps
   a valid position. The engine bootstrap is idempotent and serialized
   by `setup.lock`.
