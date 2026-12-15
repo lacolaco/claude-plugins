@@ -105,15 +105,12 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
     ("Shopify", "ショッピファイ"),
     ("HTTP", "エイチティーティーピー"),
     ("S3", "エススリー"),
-    ("SHA", "エスエイチエー"),
     ("ssh", "エスエスエイチ"),
     ("SSH", "エスエスエイチ"),
     ("e2e", "イーツーイー"),
     ("E2E", "イーツーイー"),
     ("OAuth", "オーオース"),
-    ("REST", "レスト"),
     ("zsh", "ゼットエスエイチ"),
-    ("sed", "セド"),
     ("tmux", "ティーマックス"),
     ("sudo", "スードゥ"),
     ("wget", "ダブリューゲット"),
@@ -122,6 +119,36 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
     ("LGTM", "エルジーティーエム"),
     ("ASAP", "エイサップ"),
 )
+# VOICEVOX matches a dictionary surface at the start of a longer English
+# token and spells the unmatched rest letter by letter ("agents" would be
+# エージェント + エス). Inflected forms that appear in replies are therefore
+# registered explicitly: the plural of every alphabetic entry plus the
+# verb forms below. (Possessives are handled in say-response.py, because
+# the engine never matches an apostrophe inside a surface.) A reading here overrides the generated one.
+INFLECTION_OVERRIDES: dict[str, str] = {
+    "agents": "エージェンツ",
+    "subagents": "サブエージェンツ",
+    "cached": "キャッシュド",
+    "caching": "キャッシング",
+    "applied": "アプライド",
+    "applies": "アプライズ",
+    "applying": "アプライング",
+    "HTTPS": "エイチティーティーピーエス",
+}
+
+
+def all_readings() -> tuple[tuple[str, str], ...]:
+    """DEFAULT_READINGS plus their registered inflected forms."""
+    readings = dict(DEFAULT_READINGS)
+    for surface, reading in DEFAULT_READINGS:
+        if not surface.isalpha():
+            continue
+        suffix = "イズ" if reading.endswith("ス") else "ズ"
+        readings.setdefault(surface + "s", reading + suffix)
+    readings.update(INFLECTION_OVERRIDES)
+    return tuple(readings.items())
+
+
 _DEFAULT_READINGS_NAMESPACE = uuid.UUID("4f0c1c52-6f0b-4a3e-9b1d-5e2f7c9a1d10")
 
 
@@ -252,7 +279,7 @@ def sync_default_user_dict() -> None:
         if word_id not in _default_reading_ids()
     }
     words = {}
-    for surface, reading in DEFAULT_READINGS:
+    for surface, reading in all_readings():
         word_id = _default_reading_id(surface)
         if surface.translate(_DICT_SURFACE_WIDTH) in foreign:
             continue
@@ -293,7 +320,7 @@ def _default_reading_id(surface: str) -> str:
 
 
 def _default_reading_ids() -> set[str]:
-    return {_default_reading_id(surface) for surface, _ in DEFAULT_READINGS}
+    return {_default_reading_id(surface) for surface, _ in all_readings()}
 
 
 # --- engine binary ---------------------------------------------------------

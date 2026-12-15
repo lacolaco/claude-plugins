@@ -357,7 +357,11 @@ idempotent steps:
    dictionary. Entries get UUIDs derived from the surface (uuid5), so a
    later version that changes a reading updates the entry in place via
    `POST /import_user_dict?override=true`. A surface already present
-   under another UUID is left untouched. This runs on every setup; when
+   under another UUID is left untouched. Because the engine matches a
+   surface at the start of a longer token and spells the rest letter by
+   letter, the plural of each alphabetic entry and a few verb forms are
+   registered too, and `clean()` drops the apostrophe of a possessive `'s`
+   after a lowercase letter or a word of four or more capitals. This runs on every setup; when
    nothing differs it costs one `GET /user_dict`.
 
 Typical re-runs hit only the first half of step 3 (a sub-100 ms

@@ -205,6 +205,13 @@ def _strip_inline_markdown(text: str) -> str:
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
     text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
     text = re.sub(r"\.(?=\S)", " ", text)
+    # Possessive `'s` after a lowercase letter or a long all-caps word
+    # (README's, JSON's): the engine reads the apostrophe as a pause and the
+    # `s` as the letter エス. Dropping the apostrophe lets the plural entry
+    # in the user dictionary (or the engine's own vocabulary) read it as one
+    # word. Short all-caps words (MR's, API's) are left alone because their
+    # plural form reads worse than the possessive.
+    text = re.sub(r"(?<=[a-z])['\u2019]s(?![A-Za-z0-9_])|(?<=[A-Z]{4})['\u2019]s(?![A-Za-z0-9_])", "s", text)
     text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat

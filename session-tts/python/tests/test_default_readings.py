@@ -30,11 +30,12 @@ def _moras(client: httpx.Client, text: str) -> str:
 
 
 def test_readings_are_unique_katakana(setup_engine: ModuleType) -> None:
-    surfaces = [surface for surface, _ in setup_engine.DEFAULT_READINGS]
+    surfaces = [surface for surface, _ in setup_engine.all_readings()]
     assert len(surfaces) == len(set(surfaces))
-    for _, reading in setup_engine.DEFAULT_READINGS:
+    assert len(surfaces) > len(setup_engine.DEFAULT_READINGS)
+    for _, reading in setup_engine.all_readings():
         assert all("ァ" <= ch <= "ヺ" or ch == "ー" for ch in reading), reading
-    assert dict(setup_engine.DEFAULT_READINGS)["README"] == "リードミー"
+    assert dict(setup_engine.all_readings())["README"] == "リードミー"
 
 
 def test_sync_skips_foreign_surface_and_is_idempotent(
@@ -62,7 +63,7 @@ def test_sync_skips_foreign_surface_and_is_idempotent(
 
     assert len(posted) == 1
     assert "README" not in {w["surface"] for w in posted[0].values()}
-    assert len(posted[0]) == len(setup_engine.DEFAULT_READINGS) - 1
+    assert len(posted[0]) == len(setup_engine.all_readings()) - 1
 
 
 def test_engine_reads_every_listed_word_correctly(setup_engine: ModuleType) -> None:
@@ -84,9 +85,64 @@ def test_engine_reads_every_listed_word_correctly(setup_engine: ModuleType) -> N
 
     misread = []
     with httpx.Client(base_url=_ENGINE_URL, timeout=30.0) as client:
-        for surface, reading in setup_engine.DEFAULT_READINGS:
+        for surface, reading in setup_engine.all_readings():
             actual = _moras(client, say_response.clean(f"{surface}を確認する。"))
             expected = _moras(client, f"{reading}を確認する。")
             if actual != expected:
                 misread.append((surface, reading, actual, expected))
+    assert not misread
+
+
+# Inflected and possessive forms seen in replies. Each is compared with the
+# plain reading of the expected katakana, so none may fall back to the
+# letter-by-letter "...エス" that a prefix-only dictionary match produces.
+_INFLECTED = {
+    "agents": "エージェンツ",
+    "subagents": "サブエージェンツ",
+    "caches": "キャッシュズ",
+    "cached": "キャッシュド",
+    "caching": "キャッシング",
+    "chores": "チョアズ",
+    "feats": "フィーチャーズ",
+    "TODOs": "トゥードゥーズ",
+    "worktrees": "ワークツリーズ",
+    "JSONs": "ジェイソンズ",
+    "READMEs": "リードミーズ",
+    "applied": "アプライド",
+    "applies": "アプライズ",
+    "applying": "アプライング",
+    "npms": "エヌピーエムズ",
+    "Codex's": "コーデックスイズ",
+    "agent's": "エージェンツ",
+    "cache's": "キャッシュズ",
+    "user's": "ユーザーズ",
+    "README's": "リードミーズ",
+    "JSON's": "ジェイソンズ",
+    "TODO's": "トゥードゥーズ",
+}
+
+
+def test_inflected_forms_read_as_one_word(setup_engine: ModuleType) -> None:
+    try:
+        httpx.get(f"{_ENGINE_URL}/version", timeout=1.0).raise_for_status()
+    except (httpx.HTTPError, OSError):
+        pytest.skip("VOICEVOX engine is not reachable")
+
+    say = importlib.util.spec_from_file_location(
+        "say_response", _SCRIPT_PATH.parents[1] / "scripts" / "say-response.py"
+    )
+    assert say is not None and say.loader is not None
+    say_response = importlib.util.module_from_spec(say)
+    say.loader.exec_module(say_response)
+
+    setup_engine.ENGINE_BASE_URL = _ENGINE_URL
+    setup_engine.sync_default_user_dict()
+
+    misread = []
+    with httpx.Client(base_url=_ENGINE_URL, timeout=30.0) as client:
+        for text, reading in _INFLECTED.items():
+            actual = _moras(client, say_response.clean(f"{text}を確認する。"))
+            expected = _moras(client, f"{reading}を確認する。")
+            if actual != expected:
+                misread.append((text, actual, expected))
     assert not misread
