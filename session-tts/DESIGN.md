@@ -351,8 +351,17 @@ idempotent steps:
    `aivisspeech-user-dict-imported` under the plugin data directory.
    A failed import retries at the next setup. The source file stays intact.
 
+5. **`sync_default_user_dict`** — register `DEFAULT_READINGS` (English
+   developer words the engine reads letter by letter or with wrong
+   sounds, such as README, JSON, and npm) in the VOICEVOX user
+   dictionary. Entries get UUIDs derived from the surface (uuid5), so a
+   later version that changes a reading updates the entry in place via
+   `POST /import_user_dict?override=true`. A surface already present
+   under another UUID is left untouched. This runs on every setup; when
+   nothing differs it costs one `GET /user_dict`.
+
 Typical re-runs hit only the first half of step 3 (a sub-100 ms
-`/version` probe) and exit. The whole bootstrap is wrapped in a single
+`/version` probe) plus the dictionary read of step 5, then exit. The whole bootstrap is wrapped in a single
 `try/except` and logs failures into `setup.log`; nothing is propagated
 back to the foreground hook so a transient network blip does not break
 session start.
@@ -803,6 +812,9 @@ that broke. Shell-level tests run `say.sh`, `remind-say.sh`,
 ids, pan assignment and stability). `test_setup_engine_migration.py`
 covers stopping and removing the legacy AivisSpeech install, plus
 dictionary conversion, import, and retry against a mocked engine.
+`test_default_readings.py` checks the default reading sync against a
+mocked engine and, when the local engine is reachable, runs every listed
+word through `clean()` and `/audio_query`.
 
 Run locally:
 

@@ -30,6 +30,7 @@ def setup_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(module, "ENGINE_BASE_URL", "http://mock-engine.invalid")
     monkeypatch.setattr(module, "ensure_engine_binary", lambda: None)
     monkeypatch.setattr(module, "ensure_engine_running", lambda: None)
+    monkeypatch.setattr(module, "sync_default_user_dict", lambda: None)
     return module
 
 

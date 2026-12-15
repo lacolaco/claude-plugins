@@ -1,0 +1,92 @@
+"""Default English readings registered in the VOICEVOX user dictionary."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+import httpx
+import pytest
+
+_SCRIPT_PATH = Path(__file__).resolve().parents[1] / "setup_engine.py"
+_ENGINE_URL = "http://127.0.0.1:50121"
+
+
+@pytest.fixture
+def setup_engine() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("setup_engine", _SCRIPT_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _moras(client: httpx.Client, text: str) -> str:
+    q = client.post("/audio_query", params={"text": text, "speaker": 8})
+    q.raise_for_status()
+    moras = "".join(m["text"] for ap in q.json()["accent_phrases"] for m in ap["moras"])
+    # The engine spells the same sound two ways depending on the input.
+    return moras.replace("スィ", "シ").replace("ジェエ", "ジェイ")
+
+
+def test_readings_are_unique_katakana(setup_engine: ModuleType) -> None:
+    surfaces = [surface for surface, _ in setup_engine.DEFAULT_READINGS]
+    assert len(surfaces) == len(set(surfaces))
+    for _, reading in setup_engine.DEFAULT_READINGS:
+        assert all("ァ" <= ch <= "ヺ" or ch == "ー" for ch in reading), reading
+    assert dict(setup_engine.DEFAULT_READINGS)["README"] == "リードミー"
+
+
+def test_sync_skips_foreign_surface_and_is_idempotent(
+    setup_engine: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store: dict[str, dict] = {
+        "foreign": {"surface": "ＲＥＡＤＭＥ", "pronunciation": "ヨミ"},
+    }
+    posted: list[dict] = []
+
+    def fake_get(url: str, **_: object) -> httpx.Response:
+        return httpx.Response(200, json=store, request=httpx.Request("GET", url))
+
+    def fake_post(url: str, *, json: dict, **_: object) -> httpx.Response:
+        posted.append(json)
+        for word_id, word in json.items():
+            store[word_id] = {"surface": word["surface"].translate(
+                setup_engine._DICT_SURFACE_WIDTH), "pronunciation": word["pronunciation"]}
+        return httpx.Response(204, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    setup_engine.sync_default_user_dict()
+    setup_engine.sync_default_user_dict()
+
+    assert len(posted) == 1
+    assert "README" not in {w["surface"] for w in posted[0].values()}
+    assert len(posted[0]) == len(setup_engine.DEFAULT_READINGS) - 1
+
+
+def test_engine_reads_every_listed_word_correctly(setup_engine: ModuleType) -> None:
+    """Run each word through clean() and the real /audio_query path."""
+    try:
+        httpx.get(f"{_ENGINE_URL}/version", timeout=1.0).raise_for_status()
+    except (httpx.HTTPError, OSError):
+        pytest.skip("VOICEVOX engine is not reachable")
+
+    say = importlib.util.spec_from_file_location(
+        "say_response", _SCRIPT_PATH.parents[1] / "scripts" / "say-response.py"
+    )
+    assert say is not None and say.loader is not None
+    say_response = importlib.util.module_from_spec(say)
+    say.loader.exec_module(say_response)
+
+    setup_engine.ENGINE_BASE_URL = _ENGINE_URL
+    setup_engine.sync_default_user_dict()
+
+    misread = []
+    with httpx.Client(base_url=_ENGINE_URL, timeout=30.0) as client:
+        for surface, reading in setup_engine.DEFAULT_READINGS:
+            actual = _moras(client, say_response.clean(f"{surface}を確認する。"))
+            expected = _moras(client, f"{reading}を確認する。")
+            if actual != expected:
+                misread.append((surface, reading, actual, expected))
+    assert not misread
