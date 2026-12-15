@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -58,6 +59,98 @@ LEGACY_USER_DICT = (
 )
 # Match VOICEVOX's conversion of printable ASCII except space.
 _DICT_SURFACE_WIDTH = str.maketrans({char: char + 0xFEE0 for char in range(0x21, 0x7F)})
+
+# English words VOICEVOX misreads in developer replies (spelled out letter
+# by letter, or read with the wrong sounds). Each entry is
+# (surface, katakana reading); the accent is flat. Matching is
+# case-sensitive per entry, so a word that appears both ways is listed in
+# both cases. Words VOICEVOX already reads correctly are deliberately
+# absent.
+DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
+    ("README", "リードミー"),
+    ("readme", "リードミー"),
+    ("CHANGELOG", "チェンジログ"),
+    ("TODO", "トゥードゥー"),
+    ("JSON", "ジェイソン"),
+    ("json", "ジェイソン"),
+    ("JSONL", "ジェイソンエル"),
+    ("jsonl", "ジェイソンエル"),
+    ("TOML", "トムル"),
+    ("yml", "ヤムル"),
+    ("csv", "シーエスブイ"),
+    ("src", "エスアールシー"),
+    ("npm", "エヌピーエム"),
+    ("pnpm", "ピーエヌピーエム"),
+    ("npx", "エヌピーエックス"),
+    ("nginx", "エンジンエックス"),
+    ("md", "エムディー"),
+    ("CLAUDE", "クロード"),
+    ("agent", "エージェント"),
+    ("AGENTS", "エージェンツ"),
+    ("subagent", "サブエージェント"),
+    ("cli", "シーエルアイ"),
+    ("Codex", "コーデックス"),
+    ("codex", "コーデックス"),
+    ("worktree", "ワークツリー"),
+    ("cache", "キャッシュ"),
+    ("apply", "アプライ"),
+    ("rspec", "アールスペック"),
+    ("feat", "フィーチャー"),
+    ("chore", "チョア"),
+    ("openapi", "オープンエーピーアイ"),
+    ("PoC", "ピーオーシー"),
+    ("dbt", "ディービーティー"),
+    ("glab", "ジーラブ"),
+    ("Datadog", "データドッグ"),
+    ("Shopify", "ショッピファイ"),
+    ("HTTP", "エイチティーティーピー"),
+    ("S3", "エススリー"),
+    ("ssh", "エスエスエイチ"),
+    ("SSH", "エスエスエイチ"),
+    ("e2e", "イーツーイー"),
+    ("E2E", "イーツーイー"),
+    ("OAuth", "オーオース"),
+    ("zsh", "ゼットエスエイチ"),
+    ("tmux", "ティーマックス"),
+    ("sudo", "スードゥ"),
+    ("wget", "ダブリューゲット"),
+    ("ngrok", "エヌグロック"),
+    ("Hono", "ホノ"),
+    ("LGTM", "エルジーティーエム"),
+    ("ASAP", "エイサップ"),
+)
+# VOICEVOX matches a dictionary surface at the start of a longer English
+# token and spells the unmatched rest letter by letter ("agents" would be
+# エージェント + エス). Inflected forms that appear in replies are therefore
+# registered explicitly: the plural of every alphabetic entry plus the
+# verb forms below. Possessives are not registered: the engine never
+# matches an apostrophe inside a surface, so "agent's" reads as the entry
+# plus a spelled-out S, the same as on main. A reading here overrides the generated one.
+INFLECTION_OVERRIDES: dict[str, str] = {
+    "agents": "エージェンツ",
+    "subagents": "サブエージェンツ",
+    "cached": "キャッシュド",
+    "caching": "キャッシング",
+    "applied": "アプライド",
+    "applies": "アプライズ",
+    "applying": "アプライング",
+    "HTTPS": "エイチティーティーピーエス",
+}
+
+
+def all_readings() -> tuple[tuple[str, str], ...]:
+    """DEFAULT_READINGS plus their registered inflected forms."""
+    readings = dict(DEFAULT_READINGS)
+    for surface, reading in DEFAULT_READINGS:
+        if not surface.isalpha():
+            continue
+        suffix = "イズ" if reading.endswith("ス") else "ズ"
+        readings.setdefault(surface + "s", reading + suffix)
+    readings.update(INFLECTION_OVERRIDES)
+    return tuple(readings.items())
+
+
+_DEFAULT_READINGS_NAMESPACE = uuid.UUID("4f0c1c52-6f0b-4a3e-9b1d-5e2f7c9a1d10")
 
 
 def log(msg: str) -> None:
@@ -171,6 +264,66 @@ def import_legacy_user_dict() -> None:
     imported.touch()
 
 
+def sync_default_user_dict() -> None:
+    """Register DEFAULT_READINGS in the engine's user dictionary.
+
+    Entries get deterministic UUIDs, so a later plugin version that
+    changes a reading updates the entry in place. A surface the user
+    already registered under another UUID is left untouched.
+    """
+    current = httpx.get(f"{ENGINE_BASE_URL}/user_dict")
+    current.raise_for_status()
+    existing = current.json()
+    foreign = {
+        word["surface"]
+        for word_id, word in existing.items()
+        if word_id not in _default_reading_ids()
+    }
+    words = {}
+    for surface, reading in all_readings():
+        word_id = _default_reading_id(surface)
+        if surface.translate(_DICT_SURFACE_WIDTH) in foreign:
+            continue
+        old = existing.get(word_id)
+        if old and old["pronunciation"] == reading:
+            continue
+        words[word_id] = {
+            "surface": surface,
+            "priority": 9,
+            "context_id": 1348,
+            "part_of_speech": "名詞",
+            "part_of_speech_detail_1": "固有名詞",
+            "part_of_speech_detail_2": "一般",
+            "part_of_speech_detail_3": "*",
+            "inflectional_type": "*",
+            "inflectional_form": "*",
+            "stem": surface,
+            "yomi": reading,
+            "pronunciation": reading,
+            "accent_type": 0,
+            "mora_count": None,
+            "accent_associative_rule": "*",
+        }
+    if not words:
+        return
+    response = httpx.post(
+        f"{ENGINE_BASE_URL}/import_user_dict",
+        params={"override": "true"},
+        json=words,
+        timeout=30.0,
+    )
+    response.raise_for_status()
+    log(f"registered {len(words)} default readings")
+
+
+def _default_reading_id(surface: str) -> str:
+    return str(uuid.uuid5(_DEFAULT_READINGS_NAMESPACE, surface))
+
+
+def _default_reading_ids() -> set[str]:
+    return {_default_reading_id(surface) for surface, _ in all_readings()}
+
+
 # --- engine binary ---------------------------------------------------------
 
 
@@ -279,6 +432,7 @@ def main() -> int:
             ensure_engine_binary()
             ensure_engine_running()
             import_legacy_user_dict()
+            sync_default_user_dict()
     except Exception as e:
         log(f"setup failed: {e!r}")
         return 1
