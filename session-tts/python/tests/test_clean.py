@@ -1,7 +1,21 @@
 """Tests for `clean()`: paragraph/list-aware Markdown-to-prose conversion."""
 from __future__ import annotations
 
+import os
+
 import pytest
+
+# A fixed stand-in for the system word list, so the cases below do not depend
+# on the machine (CI runners have no /usr/share/dict/words).
+_FAKE_WORDS = frozenset(
+    "write truncate select null create need max text length pass fail skip error "
+    "warning running build ready success pending done warn sync key count region bucket bypass".split()
+)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_word_list(say_response, monkeypatch):
+    monkeypatch.setattr(say_response, "_english_words", lambda: _FAKE_WORDS)
 
 
 @pytest.mark.parametrize(
@@ -12,10 +26,17 @@ import pytest
         ("build-42 4/5 abc.2", "build-42 4/5 abc 2"),
         ("PASS FAIL FAILED PASSED SKIP SKIPPED ERROR", "pass fail failed passed skip skipped error"),
         ("WARNING RUNNING BUILD READY SUCCESS PENDING", "warning running build ready success pending"),
-        ("TODO DONE WARN", "TODO DONE WARN"),
+        ("TODO DONE WARN", "TODO done warn"),
         ("SQL DNS CSS CI PR MR API LGTM HTML AWS JSON HTTP SSH URL",
          "SQL DNS CSS CI PR MR API LGTM HTML AWS JSON HTTP SSH URL"),
-        ("PASSです。BYPASS PASS_COUNT Pass", "passです。BYPASS PASS_COUNT Pass"),
+        ("API AWS URL SQL TTS HTTP HTTPS UUID ID CI PR MR SSH GCP DB",
+         "API AWS URL SQL TTS HTTP HTTPS UUID ID CI PR MR SSH GCP DB"),
+        ("WRITE_TRUNCATE SELECT NULL CREATE_IF_NEEDED MAX_TEXT_LENGTH",
+         "write truncate select null create IF needed MAX text length"),
+        ("API_KEY AWS_REGION UUID_V4 S3_BUCKET", "API KEY AWS region UUID V4 S3 bucket"),
+        ("README PASS FAIL ULID SAML", "README pass fail ULID SAML"),
+        ("Claude's agents cached SELECTed", "Claude's agents cached SELECTed"),
+        ("PASSです。BYPASS PASS_COUNT Pass", "passです。bypass pass count Pass"),
         ("１.２.３ 1.２.3", "１てん２てん３ 1てん２てん3"),
         ("版.1.2", "版 1てん2"),
         ("設定完了.PASSです。", "設定完了 passです。"),
@@ -36,7 +57,7 @@ def test_normalizes_tokens_for_voicevox(say_response, text, expected):
         ("和文.txt", "和文 txt"),
         ("和文.txtと", "和文 txtと"),
         ("設定.mdと", "設定 mdと"),
-        ("WARN.log", "WARN log"),
+        ("WARN.log", "warn log"),
     ],
 )
 def test_non_decimal_periods_match_original_cleanup(say_response, text, expected):
@@ -132,3 +153,39 @@ class TestStrippedContent:
         result = say_response.clean("$ command output\nresult")
         assert "command output" not in result
         assert "result" in result
+
+
+# Tokens from real transcripts. They run against the real word list, which
+# CI runners lack, so they are skipped there.
+_REAL_LIST = os.path.exists("/usr/share/dict/words")
+
+
+@pytest.mark.skipif(not _REAL_LIST, reason="system word list not available")
+@pytest.mark.parametrize(
+    "acronym",
+    ["OIDC", "WIF", "WAF", "CNAME", "HMAC", "NEC", "CICD", "SYNCED", "DATETIME",
+     "API", "AWS", "URL", "SQL", "TTS", "HTTP", "HTTPS", "UUID", "ID", "CI", "PR",
+     "MR", "SSH", "GCP", "DB", "JSON", "README", "GIF", "IDE", "DAG", "CORS",
+     "ALB", "URI", "GNU", "RAB", "LED", "AES", "SOW", "GAR", "PST", "ADD", "ETA",
+     "DIRS", "APIS", "ACLS", "SLAS", "SPAS", "ARNS", "ALBS", "VARS"],
+)
+def test_acronyms_stay_spelled_with_real_word_list(say_response, monkeypatch, acronym):
+    monkeypatch.undo()
+    say_response._english_words.cache_clear()
+    assert say_response.clean(f"{acronym} を確認") == f"{acronym} を確認"
+
+
+@pytest.mark.skipif(not _REAL_LIST, reason="system word list not available")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("WRITE_TRUNCATE SELECT NULL", "write truncate select null"),
+        ("CREATE_IF_NEEDED MAX_TEXT_LENGTH", "create IF needed MAX text length"),
+        ("PASS FAIL FAILED SKIPPED RUNNING", "pass fail failed skipped running"),
+        ("TRUNCATING SYNC", "truncating sync"),
+    ],
+)
+def test_words_are_lowercased_with_real_word_list(say_response, monkeypatch, text, expected):
+    monkeypatch.undo()
+    say_response._english_words.cache_clear()
+    assert say_response.clean(text) == expected

@@ -16,6 +16,7 @@ quickly even on long responses.
 from __future__ import annotations
 
 import array
+import functools
 import io
 import math
 import os
@@ -174,13 +175,80 @@ PIDFILE = (
 
 # --- text cleanup ----------------------------------------------------------
 
+# An all-caps token (optionally an `UPPER_SNAKE` identifier) is split into its
+# `_`-separated parts. The engine spells a capitalised word letter by letter
+# (`SELECT` -> エスイーエル…) but reads the lower-case form as a word, so a part
+# is lower-cased when it is an English word (4+ letters, found in the system
+# word list directly or after removing a simple inflection); the rest stay
+# capitalised and are spelled as acronyms (`API`, `URL`, `OIDC`, `HMAC`). Parts shorter than 4 letters are
+# never lower-cased: nearly every 3-letter acronym is also a dictionary entry
+# (`ALB`, `URI`, `LED`) and reads worse as a word.
+# The macOS word list is always present for the plugin's users; when it is
+# missing only the status words below are lower-cased.
+_ALLCAPS_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*(?![A-Za-z0-9_])"
+)
+_WORD_LIST = "/usr/share/dict/words"
 _STATUS_WORDS = (
     "PASS", "FAIL", "FAILED", "PASSED", "SKIP", "SKIPPED", "ERROR",
     "WARNING", "RUNNING", "BUILD", "READY", "SUCCESS", "PENDING",
 )
-_STATUS_TOKEN = re.compile(
-    r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_WORDS) + r")(?![A-Za-z0-9_])"
-)
+# Acronyms of 4+ letters that are also list entries (`CORS`), or whose
+# inflected form the engine reads badly (`SYNCED`).
+_NOT_WORDS = frozenset({"CORS", "SYNCED"})
+_SUFFIXES = ("s", "es", "ed", "d", "ing")
+
+
+@functools.cache
+def _english_words() -> frozenset[str]:
+    try:
+        with open(_WORD_LIST, encoding="utf-8") as f:
+            words = {w.lower() for w in f.read().split() if w.isalpha() and len(w) >= 4}
+    except OSError:
+        words = {w.lower() for w in _STATUS_WORDS}
+    return frozenset(words - {w.lower() for w in _NOT_WORDS})
+
+
+def _stems(word: str):
+    yield word
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            stem = word[: -len(suffix)]
+            yield stem
+            yield stem + "e"
+            if stem[-1] == stem[-2]:
+                yield stem[:-1]
+
+
+def _has_short_stem(word: str) -> bool:
+    """True for an inflected short acronym such as `DIRS` or `APIS`.
+
+    A part that ends in a stripped suffix with a stem under 4 letters keeps
+    its capitals even when the whole part is a list entry. A trailing `ss`
+    and a bare `d` are not treated as suffixes here (`PASS`, `LOAD`).
+    """
+    return any(
+        word.endswith(suffix)
+        and len(word) - len(suffix) < 4
+        and not (suffix == "s" and word.endswith("ss"))
+        for suffix in ("s", "es", "ed", "ing")
+    )
+
+
+def _is_english_word(part: str) -> bool:
+    if part in _STATUS_WORDS:
+        return True
+    if len(part) < 4 or not part.isalpha() or part in _NOT_WORDS:
+        return False
+    word = part.lower()
+    return not _has_short_stem(word) and any(stem in _english_words() for stem in _stems(word))
+
+
+def _speak_allcaps(match: re.Match[str]) -> str:
+    return " ".join(
+        part.lower() if _is_english_word(part) else part
+        for part in match[0].split("_")
+    )
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -205,7 +273,7 @@ def _strip_inline_markdown(text: str) -> str:
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
     text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
     text = re.sub(r"\.(?=\S)", " ", text)
-    text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
+    text = _ALLCAPS_TOKEN.sub(_speak_allcaps, text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
     # it as a sentence boundary and insert a pause between the sigil

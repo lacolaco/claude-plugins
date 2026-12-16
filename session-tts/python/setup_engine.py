@@ -70,12 +70,15 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
     ("README", "リードミー"),
     ("readme", "リードミー"),
     ("CHANGELOG", "チェンジログ"),
+    ("changelog", "チェンジログ"),
     ("TODO", "トゥードゥー"),
+    ("todo", "トゥードゥー"),
     ("JSON", "ジェイソン"),
     ("json", "ジェイソン"),
     ("JSONL", "ジェイソンエル"),
     ("jsonl", "ジェイソンエル"),
     ("TOML", "トムル"),
+    ("toml", "トムル"),
     ("yml", "ヤムル"),
     ("csv", "シーエスブイ"),
     ("src", "エスアールシー"),
@@ -85,6 +88,7 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
     ("nginx", "エンジンエックス"),
     ("md", "エムディー"),
     ("CLAUDE", "クロード"),
+    ("claude", "クロード"),
     ("agent", "エージェント"),
     ("AGENTS", "エージェンツ"),
     ("subagent", "サブエージェント"),
@@ -118,6 +122,7 @@ DEFAULT_READINGS: tuple[tuple[str, str], ...] = (
     ("Hono", "ホノ"),
     ("LGTM", "エルジーティーエム"),
     ("ASAP", "エイサップ"),
+    ("asap", "エイサップ"),
 )
 # VOICEVOX matches a dictionary surface at the start of a longer English
 # token and spells the unmatched rest letter by letter ("agents" would be
