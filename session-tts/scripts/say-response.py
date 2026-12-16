@@ -16,6 +16,7 @@ quickly even on long responses.
 from __future__ import annotations
 
 import array
+import functools
 import io
 import math
 import os
@@ -177,22 +178,59 @@ PIDFILE = (
 # An all-caps token (optionally an `UPPER_SNAKE` identifier) is split into its
 # `_`-separated parts. The engine spells a capitalised word letter by letter
 # (`SELECT` -> エスイーエル…) but reads the lower-case form as a word, so a part
-# that looks pronounceable is lower-cased; the rest stay capitalised and are
-# spelled as acronyms (`API`, `URL`, `SQL`, `HTTP`). A part is a word when it
-# is 4+ letters with a vowel, or a 3-letter consonant-vowel-consonant shape
-# (`MAX`, `KEY`); `_NOT_WORDS` lists the few acronyms that fit that shape.
+# is lower-cased when it is an English word (3+ letters, found in the system
+# word list directly or after removing a simple inflection); the rest stay
+# capitalised and are spelled as acronyms (`API`, `URL`, `OIDC`, `HMAC`).
+# The macOS word list is always present for the plugin's users; when it is
+# missing only the status words below are lower-cased.
 _ALLCAPS_TOKEN = re.compile(
     r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*(?![A-Za-z0-9_])"
 )
-_WORD_PART = re.compile(r"(?=[A-Z]*[AEIOU])[A-Z]{4,}|[B-DF-HJ-NP-TV-Z][AEIOU][B-DF-HJ-NP-TV-Z]")
-_NOT_WORDS = frozenset({"UUID", "ULID", "SAML", "CORS", "GIF"})
+_WORD_LIST = "/usr/share/dict/words"
+_STATUS_WORDS = (
+    "PASS", "FAIL", "FAILED", "PASSED", "SKIP", "SKIPPED", "ERROR",
+    "WARNING", "RUNNING", "BUILD", "READY", "SUCCESS", "PENDING",
+)
+# Acronyms that are also entries of the word list (`WAF`, `GIF`) or whose
+# inflected form the engine reads badly (`SYNCED`).
+_NOT_WORDS = frozenset({
+    "WAF", "GIF", "ELB", "IDE", "SPA", "DOM", "RAG", "DAG", "ELT", "SLA",
+    "ARN", "AMI", "NAT", "BOM", "CORS", "SYNCED",
+})
+_SUFFIXES = ("s", "es", "ed", "d", "ing")
+
+
+@functools.cache
+def _english_words() -> frozenset[str]:
+    try:
+        with open(_WORD_LIST, encoding="utf-8") as f:
+            words = {w.lower() for w in f.read().split() if w.isalpha() and len(w) >= 3}
+    except OSError:
+        words = {w.lower() for w in _STATUS_WORDS}
+    return frozenset(words - {w.lower() for w in _NOT_WORDS})
+
+
+def _stems(word: str):
+    yield word
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            stem = word[: -len(suffix)]
+            yield stem
+            yield stem + "e"
+            if stem[-1] == stem[-2]:
+                yield stem[:-1]
+
+
+def _is_english_word(part: str) -> bool:
+    if not part.isalpha() or part in _NOT_WORDS:
+        return False
+    words = _english_words()
+    return any(stem in words for stem in _stems(part.lower()))
 
 
 def _speak_allcaps(match: re.Match[str]) -> str:
     return " ".join(
-        part.lower()
-        if _WORD_PART.fullmatch(part) and part not in _NOT_WORDS
-        else part
+        part.lower() if _is_english_word(part) else part
         for part in match[0].split("_")
     )
 

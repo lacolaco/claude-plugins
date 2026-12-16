@@ -183,3 +183,26 @@ def test_allcaps_words_read_as_words_and_acronyms_stay_spelled(
         for acronym in ("API", "AWS", "URL", "SQL", "TTS", "HTTP", "HTTPS", "UUID",
                         "ID", "CI", "PR", "MR", "SSH", "GCP", "DB"):
             assert say_response.clean(f"{acronym}を確認する。") == f"{acronym}を確認する。"
+
+
+_TRANSCRIPT_ACRONYMS = ("OIDC", "WIF", "WAF", "CNAME", "HMAC", "NEC", "CICD")
+
+
+def test_transcript_acronyms_keep_the_main_reading(setup_engine: ModuleType) -> None:
+    try:
+        httpx.get(f"{_ENGINE_URL}/version", timeout=1.0).raise_for_status()
+    except (httpx.HTTPError, OSError):
+        pytest.skip("VOICEVOX engine is not reachable")
+    if not Path("/usr/share/dict/words").exists():
+        pytest.skip("system word list not available")
+
+    say = importlib.util.spec_from_file_location(
+        "say_response", _SCRIPT_PATH.parents[1] / "scripts" / "say-response.py"
+    )
+    assert say is not None and say.loader is not None
+    say_response = importlib.util.module_from_spec(say)
+    say.loader.exec_module(say_response)
+
+    # Unchanged by clean(), so the engine spells them exactly as on main.
+    for token in (*_TRANSCRIPT_ACRONYMS, "SYNCED", "DATETIME"):
+        assert say_response.clean(f"{token}を確認する。") == f"{token}を確認する。"
