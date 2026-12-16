@@ -413,13 +413,14 @@ Stripped:
 - All-caps tokens (including `UPPER_SNAKE` identifiers) are split at `_`
   into parts joined by a space. The engine spells a capitalised word
   letter by letter but reads the lower-case form as a word, so a part is
-  lower-cased when it is an English word: 3+ letters, listed in
+  lower-cased when it is an English word: 4+ letters, listed in
   `/usr/share/dict/words` directly or after removing a simple `-s`, `-es`,
   `-ed`, `-d`, or `-ing` suffix (`SELECT`, `NEEDED`, `MAX`, `PASS`).
   Other parts keep their case and are spelled as acronyms (`API`, `OIDC`,
-  `HMAC`). A short exception set covers acronyms that are also list
-  entries (`WAF`, `GIF`, `CORS`, ...) and `SYNCED`, which the engine
-  reads badly. If the word list is missing, only the status words
+  `HMAC`). Parts of 3 letters or fewer are never lower-cased, because
+  nearly every 3-letter acronym (`ALB`, `URI`, `LED`) is also a list
+  entry. A short exception set covers `CORS` and `SYNCED`, which the
+  engine reads badly. If the word list is missing, only the status words
   (`PASS`, `FAIL`, ...) are lower-cased. Lower-case variants of the
   dictionary entries whose upper-case form is lower-cased (`claude`, and
   so on) are registered so those words keep their reading.

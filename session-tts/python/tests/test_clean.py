@@ -32,8 +32,8 @@ def _fixed_word_list(say_response, monkeypatch):
         ("API AWS URL SQL TTS HTTP HTTPS UUID ID CI PR MR SSH GCP DB",
          "API AWS URL SQL TTS HTTP HTTPS UUID ID CI PR MR SSH GCP DB"),
         ("WRITE_TRUNCATE SELECT NULL CREATE_IF_NEEDED MAX_TEXT_LENGTH",
-         "write truncate select null create IF needed max text length"),
-        ("API_KEY AWS_REGION UUID_V4 S3_BUCKET", "API key AWS region UUID V4 S3 bucket"),
+         "write truncate select null create IF needed MAX text length"),
+        ("API_KEY AWS_REGION UUID_V4 S3_BUCKET", "API KEY AWS region UUID V4 S3 bucket"),
         ("README PASS FAIL ULID SAML", "README pass fail ULID SAML"),
         ("Claude's agents cached SELECTed", "Claude's agents cached SELECTed"),
         ("PASSです。BYPASS PASS_COUNT Pass", "passです。bypass pass count Pass"),
@@ -165,7 +165,8 @@ _REAL_LIST = os.path.exists("/usr/share/dict/words")
     "acronym",
     ["OIDC", "WIF", "WAF", "CNAME", "HMAC", "NEC", "CICD", "SYNCED", "DATETIME",
      "API", "AWS", "URL", "SQL", "TTS", "HTTP", "HTTPS", "UUID", "ID", "CI", "PR",
-     "MR", "SSH", "GCP", "DB", "JSON", "README", "GIF", "IDE", "DAG", "CORS"],
+     "MR", "SSH", "GCP", "DB", "JSON", "README", "GIF", "IDE", "DAG", "CORS",
+     "ALB", "URI", "GNU", "RAB", "LED", "AES", "SOW", "GAR", "PST", "ADD", "ETA"],
 )
 def test_acronyms_stay_spelled_with_real_word_list(say_response, monkeypatch, acronym):
     monkeypatch.undo()
@@ -178,7 +179,7 @@ def test_acronyms_stay_spelled_with_real_word_list(say_response, monkeypatch, ac
     ("text", "expected"),
     [
         ("WRITE_TRUNCATE SELECT NULL", "write truncate select null"),
-        ("CREATE_IF_NEEDED MAX_TEXT_LENGTH", "create IF needed max text length"),
+        ("CREATE_IF_NEEDED MAX_TEXT_LENGTH", "create IF needed MAX text length"),
         ("PASS FAIL FAILED SKIPPED RUNNING", "pass fail failed skipped running"),
         ("TRUNCATING SYNC", "truncating sync"),
     ],

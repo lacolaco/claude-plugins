@@ -178,9 +178,11 @@ PIDFILE = (
 # An all-caps token (optionally an `UPPER_SNAKE` identifier) is split into its
 # `_`-separated parts. The engine spells a capitalised word letter by letter
 # (`SELECT` -> エスイーエル…) but reads the lower-case form as a word, so a part
-# is lower-cased when it is an English word (3+ letters, found in the system
+# is lower-cased when it is an English word (4+ letters, found in the system
 # word list directly or after removing a simple inflection); the rest stay
-# capitalised and are spelled as acronyms (`API`, `URL`, `OIDC`, `HMAC`).
+# capitalised and are spelled as acronyms (`API`, `URL`, `OIDC`, `HMAC`). Parts shorter than 4 letters are
+# never lower-cased: nearly every 3-letter acronym is also a dictionary entry
+# (`ALB`, `URI`, `LED`) and reads worse as a word.
 # The macOS word list is always present for the plugin's users; when it is
 # missing only the status words below are lower-cased.
 _ALLCAPS_TOKEN = re.compile(
@@ -191,12 +193,9 @@ _STATUS_WORDS = (
     "PASS", "FAIL", "FAILED", "PASSED", "SKIP", "SKIPPED", "ERROR",
     "WARNING", "RUNNING", "BUILD", "READY", "SUCCESS", "PENDING",
 )
-# Acronyms that are also entries of the word list (`WAF`, `GIF`) or whose
+# Acronyms of 4+ letters that are also list entries (`CORS`), or whose
 # inflected form the engine reads badly (`SYNCED`).
-_NOT_WORDS = frozenset({
-    "WAF", "GIF", "ELB", "IDE", "SPA", "DOM", "RAG", "DAG", "ELT", "SLA",
-    "ARN", "AMI", "NAT", "BOM", "CORS", "SYNCED",
-})
+_NOT_WORDS = frozenset({"CORS", "SYNCED"})
 _SUFFIXES = ("s", "es", "ed", "d", "ing")
 
 
@@ -204,7 +203,7 @@ _SUFFIXES = ("s", "es", "ed", "d", "ing")
 def _english_words() -> frozenset[str]:
     try:
         with open(_WORD_LIST, encoding="utf-8") as f:
-            words = {w.lower() for w in f.read().split() if w.isalpha() and len(w) >= 3}
+            words = {w.lower() for w in f.read().split() if w.isalpha() and len(w) >= 4}
     except OSError:
         words = {w.lower() for w in _STATUS_WORDS}
     return frozenset(words - {w.lower() for w in _NOT_WORDS})
@@ -222,7 +221,7 @@ def _stems(word: str):
 
 
 def _is_english_word(part: str) -> bool:
-    if not part.isalpha() or part in _NOT_WORDS:
+    if len(part) < 4 or not part.isalpha() or part in _NOT_WORDS:
         return False
     words = _english_words()
     return any(stem in words for stem in _stems(part.lower()))
