@@ -139,3 +139,47 @@ def test_inflected_forms_read_as_one_word(setup_engine: ModuleType) -> None:
             if actual != expected:
                 misread.append((text, actual, expected))
     assert not misread
+
+
+_ALLCAPS_WORDS = {
+    "WRITE_TRUNCATE": "write truncate",
+    "SELECT": "select",
+    "NULL": "null",
+    "CREATE_IF_NEEDED": "create if needed",
+    "MAX_TEXT_LENGTH": "max text length",
+    "PASS": "パス",
+    "FAIL": "fail",
+}
+
+
+def test_allcaps_words_read_as_words_and_acronyms_stay_spelled(
+    setup_engine: ModuleType,
+) -> None:
+    try:
+        httpx.get(f"{_ENGINE_URL}/version", timeout=1.0).raise_for_status()
+    except (httpx.HTTPError, OSError):
+        pytest.skip("VOICEVOX engine is not reachable")
+
+    say = importlib.util.spec_from_file_location(
+        "say_response", _SCRIPT_PATH.parents[1] / "scripts" / "say-response.py"
+    )
+    assert say is not None and say.loader is not None
+    say_response = importlib.util.module_from_spec(say)
+    say.loader.exec_module(say_response)
+
+    setup_engine.ENGINE_BASE_URL = _ENGINE_URL
+    setup_engine.sync_default_user_dict()
+
+    with httpx.Client(base_url=_ENGINE_URL, timeout=30.0) as client:
+        misread = []
+        for text, spoken in _ALLCAPS_WORDS.items():
+            actual = _moras(client, say_response.clean(f"{text}を確認する。"))
+            expected = _moras(client, f"{spoken}を確認する。")
+            if actual != expected:
+                misread.append((text, actual, expected))
+        assert not misread
+
+        # Acronyms are untouched by clean(), so the engine spells them as on main.
+        for acronym in ("API", "AWS", "URL", "SQL", "TTS", "HTTP", "HTTPS", "UUID",
+                        "ID", "CI", "PR", "MR", "SSH", "GCP", "DB"):
+            assert say_response.clean(f"{acronym}を確認する。") == f"{acronym}を確認する。"

@@ -410,10 +410,17 @@ Stripped:
   `0.15.1` and `１.２.３`. Any other period followed by a non-whitespace
   character becomes a space. Periods followed by whitespace or at the
   end of the text are preserved.
-- Verified uppercase status words such as `PASS`, `FAILED`, and
-  `RUNNING` become lowercase for word pronunciation. Other uppercase
-  words, including acronyms and the misread lowercase candidates
-  `TODO`, `DONE`, and `WARN`, keep their original spelling.
+- All-caps tokens (including `UPPER_SNAKE` identifiers) are split at `_`
+  into parts joined by a space. The engine spells a capitalised word
+  letter by letter but reads the lower-case form as a word, so a part is
+  lower-cased when it is 4+ letters containing a vowel (`SELECT`,
+  `TRUNCATE`, `PASS`, `FAIL`) or a 3-letter consonant-vowel-consonant
+  shape (`MAX`, `KEY`). Other parts keep their case and are spelled as
+  acronyms (`API`, `URL`, `SQL`, `HTTP`). A short exception set
+  (`UUID`, `ULID`, `SAML`, `CORS`, `GIF`) covers acronyms that match the
+  word shape. Lower-case variants of the dictionary entries whose
+  upper-case form the rule rewrites (`todo`, `claude`, and so on) are
+  registered so those words keep their reading.
 - Token-leading `!` (e.g. GitLab `MR !107`, `!42`, `!Important`) —
   stripped. The `!` there is a reference sigil, not an exclamation;
   without this the engine treats it as a sentence boundary and

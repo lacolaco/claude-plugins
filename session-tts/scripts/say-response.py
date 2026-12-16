@@ -174,13 +174,27 @@ PIDFILE = (
 
 # --- text cleanup ----------------------------------------------------------
 
-_STATUS_WORDS = (
-    "PASS", "FAIL", "FAILED", "PASSED", "SKIP", "SKIPPED", "ERROR",
-    "WARNING", "RUNNING", "BUILD", "READY", "SUCCESS", "PENDING",
+# An all-caps token (optionally an `UPPER_SNAKE` identifier) is split into its
+# `_`-separated parts. The engine spells a capitalised word letter by letter
+# (`SELECT` -> エスイーエル…) but reads the lower-case form as a word, so a part
+# that looks pronounceable is lower-cased; the rest stay capitalised and are
+# spelled as acronyms (`API`, `URL`, `SQL`, `HTTP`). A part is a word when it
+# is 4+ letters with a vowel, or a 3-letter consonant-vowel-consonant shape
+# (`MAX`, `KEY`); `_NOT_WORDS` lists the few acronyms that fit that shape.
+_ALLCAPS_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*(?![A-Za-z0-9_])"
 )
-_STATUS_TOKEN = re.compile(
-    r"(?<![A-Za-z0-9_])(?:" + "|".join(_STATUS_WORDS) + r")(?![A-Za-z0-9_])"
-)
+_WORD_PART = re.compile(r"(?=[A-Z]*[AEIOU])[A-Z]{4,}|[B-DF-HJ-NP-TV-Z][AEIOU][B-DF-HJ-NP-TV-Z]")
+_NOT_WORDS = frozenset({"UUID", "ULID", "SAML", "CORS", "GIF"})
+
+
+def _speak_allcaps(match: re.Match[str]) -> str:
+    return " ".join(
+        part.lower()
+        if _WORD_PART.fullmatch(part) and part not in _NOT_WORDS
+        else part
+        for part in match[0].split("_")
+    )
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -205,7 +219,7 @@ def _strip_inline_markdown(text: str) -> str:
     text = re.sub(r"\s*https?://[^\s。．！？、，]+", "", text)
     text = re.sub(r"(?<=[0-9０-９])\.(?=[0-9０-９])", "てん", text)
     text = re.sub(r"\.(?=\S)", " ", text)
-    text = _STATUS_TOKEN.sub(lambda m: m[0].lower(), text)
+    text = _ALLCAPS_TOKEN.sub(_speak_allcaps, text)
     # Token-leading `!` is a reference sigil (e.g. GitLab `MR !107`,
     # `!1234`), not an exclamation. The engine would otherwise treat
     # it as a sentence boundary and insert a pause between the sigil
