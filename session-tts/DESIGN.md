@@ -419,7 +419,7 @@ Stripped:
   Other parts keep their case and are spelled as acronyms (`API`, `OIDC`,
   `HMAC`). Parts of 3 letters or fewer are never lower-cased, because
   nearly every 3-letter acronym (`ALB`, `URI`, `LED`) is also a list
-  entry. A short exception set covers `CORS` and `SYNCED`, which the
+  entry. Likewise a part whose suffix stripping (`-s`, `-es`, `-ed`, `-ing`) leaves a stem under 4 letters (`DIRS`, `APIS`, `ACLS`) is not lower-cased, even when the whole part is a list entry; `PASS`, `LOAD` and the status words are exempt. A short exception set covers `CORS` and `SYNCED`, which the
   engine reads badly. If the word list is missing, only the status words
   (`PASS`, `FAIL`, ...) are lower-cased. Lower-case variants of the
   dictionary entries whose upper-case form is lower-cased (`claude`, and

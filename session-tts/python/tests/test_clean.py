@@ -166,7 +166,8 @@ _REAL_LIST = os.path.exists("/usr/share/dict/words")
     ["OIDC", "WIF", "WAF", "CNAME", "HMAC", "NEC", "CICD", "SYNCED", "DATETIME",
      "API", "AWS", "URL", "SQL", "TTS", "HTTP", "HTTPS", "UUID", "ID", "CI", "PR",
      "MR", "SSH", "GCP", "DB", "JSON", "README", "GIF", "IDE", "DAG", "CORS",
-     "ALB", "URI", "GNU", "RAB", "LED", "AES", "SOW", "GAR", "PST", "ADD", "ETA"],
+     "ALB", "URI", "GNU", "RAB", "LED", "AES", "SOW", "GAR", "PST", "ADD", "ETA",
+     "DIRS", "APIS", "ACLS", "SLAS", "SPAS", "ARNS", "ALBS", "VARS"],
 )
 def test_acronyms_stay_spelled_with_real_word_list(say_response, monkeypatch, acronym):
     monkeypatch.undo()

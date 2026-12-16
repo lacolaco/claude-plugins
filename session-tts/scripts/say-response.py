@@ -220,11 +220,28 @@ def _stems(word: str):
                 yield stem[:-1]
 
 
+def _has_short_stem(word: str) -> bool:
+    """True for an inflected short acronym such as `DIRS` or `APIS`.
+
+    A part that ends in a stripped suffix with a stem under 4 letters keeps
+    its capitals even when the whole part is a list entry. A trailing `ss`
+    and a bare `d` are not treated as suffixes here (`PASS`, `LOAD`).
+    """
+    return any(
+        word.endswith(suffix)
+        and len(word) - len(suffix) < 4
+        and not (suffix == "s" and word.endswith("ss"))
+        for suffix in ("s", "es", "ed", "ing")
+    )
+
+
 def _is_english_word(part: str) -> bool:
+    if part in _STATUS_WORDS:
+        return True
     if len(part) < 4 or not part.isalpha() or part in _NOT_WORDS:
         return False
-    words = _english_words()
-    return any(stem in words for stem in _stems(part.lower()))
+    word = part.lower()
+    return not _has_short_stem(word) and any(stem in _english_words() for stem in _stems(word))
 
 
 def _speak_allcaps(match: re.Match[str]) -> str:
